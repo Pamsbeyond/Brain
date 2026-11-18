@@ -26,10 +26,14 @@ jobs:
           pip install -U flet
           mkdir -p assets
           cp icon.png assets/icon.png || true
-          yes | flet build apk --project "MyPersonalApp" --product "المساعد الشخصي" --org "com.mybrand.client"
+          flet build apk --project "MyPersonalApp" --product "المساعد الشخصي" --org "com.mybrand.client" --yes
+          mkdir -p final_apk
+          find . -name "app-release.apk" -exec cp {} final_apk/ \;
+          ls -lh final_apk/
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Client-App-APK
-          path: build/apk/app-release.apk
+          path: final_apk/app-release.apk
+          if-no-files-found: error
