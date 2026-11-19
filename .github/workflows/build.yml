@@ -24,15 +24,15 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.3'
+          flutter-version: '3.24.5'
           channel: 'stable'
 
       - name: Install Flet and Build APK
         run: |
-          pip install flet==0.24.1
+          pip install flet==0.25.2
           mkdir -p assets
           cp icon.png assets/icon.png || true
-          flet build apk --project "MyPersonalApp" --product "المساعد الشخصي" --org "com.mybrand.client" --yes
+          yes | flet build apk --project "MyPersonalApp" --product "المساعد الشخصي" --org "com.mybrand.client"
           mkdir -p final_apk
           find . -name "app-release.apk" -exec cp {} final_apk/ \;
 
