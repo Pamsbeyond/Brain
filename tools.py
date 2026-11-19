@@ -1,11 +1,9 @@
 import flet as ft
-import asyncio, random, string, base64
+import asyncio, random, string, base64, urllib.parse
 from datetime import datetime, date
 
 def build_screens(page, conn, notify, nav_header, wrap_page, show_home):
-    # ==========================================
-    # --- القسم 1: إدارة الوقت والمهام (6 أدوات) ---
-    # ==========================================
+    # --- القسم 1: الوقت والمهام ---
     def menu_prod():
         wrap_page(
             nav_header("1. إدارة الوقت والمهام", show_home), ft.Divider(),
@@ -33,7 +31,7 @@ def build_screens(page, conn, notify, nav_header, wrap_page, show_home):
                 ])))
             page.update()
         def add(e):
-            if t_in.value.strip():
+            if t_in.value and t_in.value.strip():
                 conn.execute("INSERT INTO tasks (title, priority) VALUES (?,?)", (t_in.value.strip(), p_dd.value))
                 conn.commit(); t_in.value = ""; load()
         wrap_page(nav_header("قائمة المهام", menu_prod), ft.Row([t_in, p_dd, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_size=35, on_click=add)]), ft.Divider(), col); load()
@@ -46,7 +44,7 @@ def build_screens(page, conn, notify, nav_header, wrap_page, show_home):
                 await asyncio.sleep(1)
                 if not st["run"]: break
                 st["sec"] -= 1; m, s = divmod(st["sec"], 60); txt.value = f"{m:02d}:{s:02d}"; page.update()
-            if st["sec"] == 0 and st["run"]: st["run"] = False; notify("انتهى الوقت! 👏")
+            if st["sec"] == 0 and st["run"]: st["run"] = False; notify("انتهى الوقت!")
         wrap_page(nav_header("مؤقت بومودورو", lambda: (st.update({"run": False}), menu_prod())), ft.Column([
             ft.Divider(height=20), txt,
             ft.Row([ft.ElevatedButton("بدء", on_click=lambda e: (st.update({"run": True}), page.run_task(tick)) if not st["run"] else None), ft.ElevatedButton("إيقاف", on_click=lambda e: st.update({"run": False}))], alignment=ft.MainAxisAlignment.CENTER),
@@ -62,7 +60,7 @@ def build_screens(page, conn, notify, nav_header, wrap_page, show_home):
                 col.controls.append(ft.Container(bgcolor="#E8F5E9", padding=8, border_radius=8, content=ft.Row([ft.Text(f"{d} ({t})", weight=ft.FontWeight.BOLD), ft.Text(a, expand=True), ft.IconButton(ft.Icons.DELETE, icon_color="red", on_click=lambda e, i=sid: (conn.execute("DELETE FROM schedule WHERE id=?", (i,)), conn.commit(), load()))])))
             page.update()
         def add(e):
-            if ac.value.strip(): conn.execute("INSERT INTO schedule (day, time_slot, activity) VALUES (?,?,?)", (d_dd.value, tm.value, ac.value)); conn.commit(); ac.value = ""; load()
+            if ac.value and ac.value.strip(): conn.execute("INSERT INTO schedule (day, time_slot, activity) VALUES (?,?,?)", (d_dd.value, tm.value or "", ac.value)); conn.commit(); ac.value = ""; load()
         wrap_page(nav_header("الجدول الأسبوعي", menu_prod), ft.Row([d_dd, tm]), ft.Row([ac, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_size=35, on_click=add)]), ft.Divider(), col); load()
 
     def s_rem():
@@ -73,7 +71,7 @@ def build_screens(page, conn, notify, nav_header, wrap_page, show_home):
                 col.controls.append(ft.Container(bgcolor="#FFF3E0", padding=8, border_radius=8, content=ft.Row([ft.Icon(ft.Icons.ALARM, color="#FB8C00"), ft.Text(f"{t} - {h}", expand=True), ft.IconButton(ft.Icons.DELETE, icon_color="red", on_click=lambda e, i=rid: (conn.execute("DELETE FROM tasks WHERE id=?", (i,)), conn.commit(), load()))])))
             page.update()
         def add(e):
-            if rt.value.strip(): conn.execute("INSERT INTO tasks (title, priority, reminder_time) VALUES (?,'عاجل',?)", (rt.value, rh.value)); conn.commit(); rt.value = ""; rh.value = ""; notify("تم الحفظ ⏰"); load()
+            if rt.value and rt.value.strip(): conn.execute("INSERT INTO tasks (title, priority, reminder_time) VALUES (?,'عاجل',?)", (rt.value, rh.value or "")); conn.commit(); rt.value = ""; rh.value = ""; notify("تم الحفظ"); load()
         wrap_page(nav_header("تذكير الأدوية", menu_prod), ft.Row([rt, rh, ft.IconButton(ft.Icons.ADD_ALARM, icon_size=35, on_click=add)]), ft.Divider(), col); load()
 
     def s_habit():
@@ -83,13 +81,13 @@ def build_screens(page, conn, notify, nav_header, wrap_page, show_home):
             for hid, nm, st, ld in conn.execute("SELECT id, name, streak, last_done FROM habits"):
                 done = (ld == td)
                 col.controls.append(ft.Container(bgcolor="#F3E5F5", padding=10, border_radius=10, content=ft.Row([
-                    ft.Column([ft.Text(nm, weight=ft.FontWeight.BOLD), ft.Text(f"🔥 {st} أيام", size=12)], expand=True),
-                    ft.ElevatedButton("تم ✅" if done else "إنجاز", disabled=done, on_click=lambda e, i=hid, s=st: (conn.execute("UPDATE habits SET streak=?, last_done=? WHERE id=?", (s+1, td, i)), conn.commit(), load())),
+                    ft.Column([ft.Text(nm, weight=ft.FontWeight.BOLD), ft.Text(f"الاستمرار: {st} أيام", size=12)], expand=True),
+                    ft.ElevatedButton("تم" if done else "إنجاز", disabled=done, on_click=lambda e, i=hid, s=st: (conn.execute("UPDATE habits SET streak=?, last_done=? WHERE id=?", (s+1, td, i)), conn.commit(), load())),
                     ft.IconButton(ft.Icons.DELETE, icon_color="red", on_click=lambda e, i=hid: (conn.execute("DELETE FROM habits WHERE id=?", (i,)), conn.commit(), load()))
                 ])))
             page.update()
         def add(e):
-            if hi.value.strip(): conn.execute("INSERT INTO habits (name, streak, last_done) VALUES (?,0,'')", (hi.value.strip(),)); conn.commit(); hi.value = ""; load()
+            if hi.value and hi.value.strip(): conn.execute("INSERT INTO habits (name, streak, last_done) VALUES (?,0,'')", (hi.value.strip(),)); conn.commit(); hi.value = ""; load()
         wrap_page(nav_header("متتبع العادات", menu_prod), ft.Row([hi, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_size=35, on_click=add)]), ft.Divider(), col); load()
 
     def s_count():
@@ -102,36 +100,16 @@ def build_screens(page, conn, notify, nav_header, wrap_page, show_home):
                 col.controls.append(ft.Container(bgcolor="#E0F2F1", padding=10, border_radius=10, content=ft.Row([ft.Column([ft.Text(t, weight=ft.FontWeight.BOLD), ft.Text(f"{msg} ({d})", color="#00897B")], expand=True), ft.IconButton(ft.Icons.DELETE, icon_color="red", on_click=lambda e, i=eid: (conn.execute("DELETE FROM events WHERE id=?", (i,)), conn.commit(), load()))])))
             page.update()
         def add(e):
-            if et.value.strip() and ed.value.strip(): conn.execute("INSERT INTO events (title, target_date) VALUES (?,?)", (et.value, ed.value)); conn.commit(); et.value = ""; ed.value = ""; load()
+            if et.value and ed.value: conn.execute("INSERT INTO events (title, target_date) VALUES (?,?)", (et.value, ed.value)); conn.commit(); et.value = ""; ed.value = ""; load()
         wrap_page(nav_header("العد التنازلي", menu_prod), ft.Row([et, ed, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_size=35, on_click=add)]), ft.Divider(), col); load()
 
-    # ==========================================
-    # --- القسم 2: الإدارة المالية (4 أدوات) ---
-    # ==========================================
+    # --- القسم 2: المالية ---
     def menu_fin():
-        # The repository currently ends while this section is being built.
-        # Keep the app usable until the remaining finance screens are added.
         wrap_page(
-            nav_header("2. الإدارة المالية والشخصية", show_home),
-            ft.Divider(),
-            ft.Text("قسم الإدارة المالية قيد التجهيز", size=18, weight=ft.FontWeight.BOLD),
-            ft.Text("يمكنك استخدام أدوات الوقت والمهام من الشاشة الرئيسية.", text_align=ft.TextAlign.CENTER),
+            nav_header("2. الإدارة المالية والشخصية", show_home), ft.Divider(),
+            ft.ListTile(leading=ft.Icon(ft.Icons.RECEIPT_LONG, color="#43A047"), title=ft.Text("7. متتبع المصاريف والدخل"), on_click=lambda e: s_exp()),
+            ft.ListTile(leading=ft.Icon(ft.Icons.SAVINGS, color="#1E88E5"), title=ft.Text("8. حاسبة هدف الادخار"), on_click=lambda e: s_sav()),
+            ft.ListTile(leading=ft.Icon(ft.Icons.HANDSHAKE, color="#E53935"), title=ft.Text("9. سجل الديون والأقساط"), on_click=lambda e: s_debt()),
+            ft.ListTile(leading=ft.Icon(ft.Icons.CALCULATE, color="#8E24AA"), title=ft.Text("10. حاسبة الزكاة والميزانية"), on_click=lambda e: s_zak()),
         )
 
-    def menu_health():
-        wrap_page(
-            nav_header("3. الصحة ونمط الحياة", show_home),
-            ft.Divider(),
-            ft.Text("قسم الصحة ونمط الحياة قيد التجهيز", size=18, weight=ft.FontWeight.BOLD),
-            ft.Text("ستتوفر أدوات هذا القسم في إصدار لاحق.", text_align=ft.TextAlign.CENTER),
-        )
-
-    def menu_tools():
-        wrap_page(
-            nav_header("4. الأدوات السريعة والأمان", show_home),
-            ft.Divider(),
-            ft.Text("قسم الأدوات السريعة والأمان قيد التجهيز", size=18, weight=ft.FontWeight.BOLD),
-            ft.Text("ستتوفر أدوات هذا القسم في إصدار لاحق.", text_align=ft.TextAlign.CENTER),
-        )
-
-    return menu_prod, menu_fin, menu_health, menu_tools
