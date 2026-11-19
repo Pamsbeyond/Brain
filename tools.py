@@ -3,7 +3,9 @@ import asyncio, random, string, base64
 from datetime import datetime, date
 
 def build_screens(page, conn, notify, nav_header, wrap_page, show_home):
-    # --- القسم 1: الوقت والمهام ---
+    # ==========================================
+    # --- القسم 1: إدارة الوقت والمهام (6 أدوات) ---
+    # ==========================================
     def menu_prod():
         wrap_page(
             nav_header("1. إدارة الوقت والمهام", show_home), ft.Divider(),
@@ -103,15 +105,12 @@ def build_screens(page, conn, notify, nav_header, wrap_page, show_home):
             if et.value.strip() and ed.value.strip(): conn.execute("INSERT INTO events (title, target_date) VALUES (?,?)", (et.value, ed.value)); conn.commit(); et.value = ""; ed.value = ""; load()
         wrap_page(nav_header("العد التنازلي", menu_prod), ft.Row([et, ed, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_size=35, on_click=add)]), ft.Divider(), col); load()
 
-    # --- القسم 2: المالية ---
+    # ==========================================
+    # --- القسم 2: الإدارة المالية (4 أدوات) ---
+    # ==========================================
     def menu_fin():
         wrap_page(
             nav_header("2. الإدارة المالية والشخصية", show_home), ft.Divider(),
             ft.ListTile(leading=ft.Icon(ft.Icons.RECEIPT_LONG, color="#43A047"), title=ft.Text("7. متتبع المصاريف والدخل"), on_click=lambda e: s_exp()),
             ft.ListTile(leading=ft.Icon(ft.Icons.SAVINGS, color="#1E88E5"), title=ft.Text("8. حاسبة هدف الادخار"), on_click=lambda e: s_sav()),
             ft.ListTile(leading=ft.Icon(ft.Icons.HANDSHAKE, color="#E53935"), title=ft.Text("9. سجل الديون والأقساط"), on_click=lambda e: s_debt()),
-            ft.ListTile(leading=ft.Icon(ft.Icons.CALCULATE, color="#8E24AA"), title=ft.Text("10. حاسبة الزكاة والميزانية"), on_click=lambda e: s_zak()),
-        )
-
-    def s_exp():
-
