@@ -141,4 +141,5 @@ def main(page: ft.Page):
             ft.Text(traceback.format_exc(), color="black", size=12, selectable=True)
         )
 
-ft.run(main)
+ft.app(main)
+
