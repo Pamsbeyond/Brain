@@ -61,8 +61,7 @@ def main(page: ft.Page):
     page.title = client_data["app_title"]
     page.rtl = True
     page.theme_mode = ft.ThemeMode.LIGHT
-    page.padding = 15
-    page.scroll = ft.ScrollMode.AUTO
+    page.padding = 0
 
     def notify(msg):
         page.open(ft.SnackBar(ft.Text(msg)))
@@ -73,12 +72,17 @@ def main(page: ft.Page):
             ft.Text(title, size=18, weight=ft.FontWeight.BOLD, expand=True)
         ])
 
+    def wrap_page(*controls):
+        page.clean()
+        page.padding = 15
+        page.scroll = ft.ScrollMode.AUTO
+        page.add(*controls)
+
     # ------------------------------------------
     # القسم 1: إدارة الوقت والمهام (6 ميزات)
     # ------------------------------------------
     def menu_productivity():
-        page.clean()
-        page.add(
+        wrap_page(
             nav_header("1. إدارة الوقت والمهام", show_home_screen),
             ft.Divider(),
             ft.ListTile(leading=ft.Icon(ft.Icons.CHECK_CIRCLE, color="#1E88E5"), title=ft.Text("1. قائمة المهام والأولويات"), on_click=lambda e: screen_todo()),
@@ -90,7 +94,6 @@ def main(page: ft.Page):
         )
 
     def screen_todo():
-        page.clean()
         t_in = ft.TextField(label="المهمة...", expand=True)
         p_dd = ft.Dropdown(width=105, value="متوسط", options=[ft.dropdown.Option("عاجل"), ft.dropdown.Option("متوسط"), ft.dropdown.Option("عادي")])
         col = ft.Column(spacing=6)
@@ -109,11 +112,10 @@ def main(page: ft.Page):
             if t_in.value.strip():
                 conn.execute("INSERT INTO tasks (title, priority) VALUES (?,?)", (t_in.value.strip(), p_dd.value))
                 conn.commit(); t_in.value = ""; load()
-        page.add(nav_header("قائمة المهام", menu_productivity), ft.Row([t_in, p_dd, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_size=35, on_click=add)]), ft.Divider(), col)
+        wrap_page(nav_header("قائمة المهام", menu_productivity), ft.Row([t_in, p_dd, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_size=35, on_click=add)]), ft.Divider(), col)
         load()
 
     def screen_pomodoro():
-        page.clean()
         st = {"sec": 1500, "run": False}
         txt = ft.Text("25:00", size=48, weight=ft.FontWeight.BOLD, color="#1E88E5")
         async def tick():
@@ -125,7 +127,7 @@ def main(page: ft.Page):
                 txt.value = f"{m:02d}:{s:02d}"; page.update()
             if st["sec"] == 0 and st["run"]:
                 st["run"] = False; notify("انتهى الوقت! أحسنت 👏")
-        page.add(
+        wrap_page(
             nav_header("مؤقت بومودورو", lambda: (st.update({"run": False}), menu_productivity())),
             ft.Column([
                 ft.Divider(height=20), txt,
@@ -141,7 +143,6 @@ def main(page: ft.Page):
         )
 
     def screen_schedule():
-        page.clean()
         d_dd = ft.Dropdown(width=115, value="السبت", options=[ft.dropdown.Option(d) for d in ["السبت","الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة"]])
         tm = ft.TextField(label="الوقت", width=110)
         ac = ft.TextField(label="الموعد", expand=True)
@@ -158,11 +159,10 @@ def main(page: ft.Page):
             if ac.value.strip():
                 conn.execute("INSERT INTO schedule (day, time_slot, activity) VALUES (?,?,?)", (d_dd.value, tm.value, ac.value))
                 conn.commit(); ac.value = ""; load()
-        page.add(nav_header("الجدول الأسبوعي", menu_productivity), ft.Row([d_dd, tm]), ft.Row([ac, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_size=35, on_click=add)]), ft.Divider(), col)
+        wrap_page(nav_header("الجدول الأسبوعي", menu_productivity), ft.Row([d_dd, tm]), ft.Row([ac, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_size=35, on_click=add)]), ft.Divider(), col)
         load()
 
     def screen_reminders():
-        page.clean()
         rt = ft.TextField(label="الدواء / الموعد", expand=True)
         rh = ft.TextField(label="الساعة", width=110)
         col = ft.Column(spacing=6)
