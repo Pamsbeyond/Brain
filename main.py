@@ -2,7 +2,6 @@ import flet as ft
 import json, sqlite3, hashlib, os, traceback
 
 def get_db_path():
-    # المسار الرسمي الآمن للكتابة في أندرويد
     storage = os.getenv("FLET_APP_STORAGE_DATA")
     if storage and os.path.exists(storage):
         return os.path.join(storage, "user_vault.db")
@@ -142,5 +141,4 @@ def main(page: ft.Page):
             ft.Text(traceback.format_exc(), color="black", size=12, selectable=True)
         )
 
-if __name__ == "__main__":
-    ft.app(main)
+ft.run(main)
