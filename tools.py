@@ -109,8 +109,29 @@ def build_screens(page, conn, notify, nav_header, wrap_page, show_home):
     # --- القسم 2: الإدارة المالية (4 أدوات) ---
     # ==========================================
     def menu_fin():
+        # The repository currently ends while this section is being built.
+        # Keep the app usable until the remaining finance screens are added.
         wrap_page(
-            nav_header("2. الإدارة المالية والشخصية", show_home), ft.Divider(),
-            ft.ListTile(leading=ft.Icon(ft.Icons.RECEIPT_LONG, color="#43A047"), title=ft.Text("7. متتبع المصاريف والدخل"), on_click=lambda e: s_exp()),
-            ft.ListTile(leading=ft.Icon(ft.Icons.SAVINGS, color="#1E88E5"), title=ft.Text("8. حاسبة هدف الادخار"), on_click=lambda e: s_sav()),
-            ft.ListTile(leading=ft.Icon(ft.Icons.HANDSHAKE, color="#E53935"), title=ft.Text("9. سجل الديون والأقساط"), on_click=lambda e: s_debt()),
+            nav_header("2. الإدارة المالية والشخصية", show_home),
+            ft.Divider(),
+            ft.Text("قسم الإدارة المالية قيد التجهيز", size=18, weight=ft.FontWeight.BOLD),
+            ft.Text("يمكنك استخدام أدوات الوقت والمهام من الشاشة الرئيسية.", text_align=ft.TextAlign.CENTER),
+        )
+
+    def menu_health():
+        wrap_page(
+            nav_header("3. الصحة ونمط الحياة", show_home),
+            ft.Divider(),
+            ft.Text("قسم الصحة ونمط الحياة قيد التجهيز", size=18, weight=ft.FontWeight.BOLD),
+            ft.Text("ستتوفر أدوات هذا القسم في إصدار لاحق.", text_align=ft.TextAlign.CENTER),
+        )
+
+    def menu_tools():
+        wrap_page(
+            nav_header("4. الأدوات السريعة والأمان", show_home),
+            ft.Divider(),
+            ft.Text("قسم الأدوات السريعة والأمان قيد التجهيز", size=18, weight=ft.FontWeight.BOLD),
+            ft.Text("ستتوفر أدوات هذا القسم في إصدار لاحق.", text_align=ft.TextAlign.CENTER),
+        )
+
+    return menu_prod, menu_fin, menu_health, menu_tools

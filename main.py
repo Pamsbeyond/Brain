@@ -38,6 +38,16 @@ def main(page: ft.Page):
     page.rtl = True
     page.theme_mode = ft.ThemeMode.LIGHT
 
+    # Let Flet use the complete available viewport on desktop and mobile.
+    page.expand = True
+    page.padding = 0
+    page.spacing = 0
+    try:
+        page.window.full_screen = True
+    except (AttributeError, TypeError):
+        # Some mobile Flet runtimes do not expose window.full_screen.
+        pass
+
     def notify(msg):
         page.open(ft.SnackBar(ft.Text(msg)))
 
@@ -47,8 +57,10 @@ def main(page: ft.Page):
     def wrap_page(*controls):
         page.clean()
         page.padding = 15
+        page.spacing = 0
+        page.expand = True
         page.scroll = ft.ScrollMode.AUTO
-        page.add(*controls)
+        page.add(ft.Column(controls=list(controls), expand=True, spacing=12))
 
     def show_home():
         header = ft.Row([
@@ -71,9 +83,18 @@ def main(page: ft.Page):
     m_prod, m_fin, m_health, m_tools = build_screens(page, conn, notify, nav_header, wrap_page, show_home)
 
     def fullscreen_auth(controls):
-        page.clean(); page.padding = 0; page.scroll = None
-        bg = ft.Image(src="icon.png", fit=ft.ImageFit.COVER, width=page.width or 450, height=page.height or 850, expand=True)
-        box = ft.Container(content=ft.Column(controls, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=12, tight=True), bgcolor=ft.Colors.with_opacity(0.88, ft.Colors.WHITE), padding=25, margin=20, border_radius=20)
+        page.clean()
+        page.padding = 0
+        page.spacing = 0
+        page.scroll = None
+        bg = ft.Image(src="icon.png", fit=ft.ImageFit.COVER, expand=True)
+        box = ft.Container(
+            content=ft.Column(controls, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=12, tight=True),
+            bgcolor=ft.Colors.with_opacity(0.88, ft.Colors.WHITE),
+            padding=25,
+            margin=20,
+            border_radius=20,
+        )
         page.add(ft.Stack([bg, ft.Container(content=box, alignment=ft.alignment.center, expand=True)], expand=True))
 
     def show_setup(reset=False):
