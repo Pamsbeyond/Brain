@@ -32,7 +32,8 @@ jobs:
           pip install flet==0.25.2
           mkdir -p assets
           cp icon.png assets/icon.png || true
-          yes | flet build apk --project "MyPersonalApp" --product "المساعد الشخصي" --org "com.mybrand.client"
+          cp client_info.json assets/client_info.json || true
+          yes | flet build apk --project "MyPersonalApp" --product "المساعد الشخصي" --org "com.mybrand.client" --arch armeabi-v7a --arch arm64-v8a
           mkdir -p final_apk
           find . -name "app-release.apk" -exec cp {} final_apk/ \;
 
