@@ -27,13 +27,20 @@ jobs:
           flutter-version: '3.24.5'
           channel: 'stable'
 
+      - name: Read Client Info
+        id: info
+        run: |
+          APP_TITLE=$(python3 -c "import json; print(json.load(open('client_info.json', encoding='utf-8')).get('app_title', 'المساعد الشخصي'))")
+          echo "app_title=$APP_TITLE" >> $GITHUB_OUTPUT
+          echo "run_id=${{ github.run_number }}" >> $GITHUB_OUTPUT
+
       - name: Install Flet and Build APK
         run: |
           pip install flet==0.25.2
           mkdir -p assets
           cp icon.png assets/icon.png || true
           cp client_info.json assets/client_info.json || true
-          yes | flet build apk --project "MyPersonalApp" --product "المساعد الشخصي" --org "com.mybrand.client" --arch armeabi-v7a --arch arm64-v8a
+          yes | flet build apk --project "MyPersonalApp" --product "${{ steps.info.outputs.app_title }}" --org "com.mybrand.client${{ steps.info.outputs.run_id }}"
           mkdir -p final_apk
           find . -name "app-release.apk" -exec cp {} final_apk/ \;
 
