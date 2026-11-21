@@ -180,7 +180,7 @@ def main(page: ft.Page):
         def notify(msg):
             page.open(ft.SnackBar(ft.Text(msg)))
 
-        # --- Safe Wallpaper Picker ---
+        # --- Safe Wallpaper Picker (Initialized safely on click) ---
         def on_bg_picked(e: ft.FilePickerResultEvent):
             try:
                 if e.files and len(e.files) > 0:
@@ -211,7 +211,12 @@ def main(page: ft.Page):
                 notify(t("bg_err"))
 
         bg_picker = ft.FilePicker(on_result=on_bg_picked)
-        page.overlay.append(bg_picker)
+
+        def open_bg_picker(e):
+            if bg_picker not in page.overlay:
+                page.overlay.append(bg_picker)
+                page.update()
+            bg_picker.pick_files(allow_multiple=False, allowed_extensions=["png", "jpg", "jpeg", "webp"])
 
         def clear_bg(e=None):
             old_bg = state["bg"]
@@ -298,11 +303,14 @@ def main(page: ft.Page):
                     fit=ft.ImageFit.COVER,
                     filter_quality=ft.FilterQuality.LOW,
                     opacity=0.35,
-                    expand=True
+                    width=450,
+                    height=900,
+                    error_content=ft.Container(bgcolor=p["bg"])
                 )
                 page.add(ft.Stack([bg_img, inner], expand=True))
             else:
                 page.add(inner)
+            page.update()
 
         def nav_header(title, back_fn):
             p = palette()
@@ -580,7 +588,7 @@ def main(page: ft.Page):
                 if nt.value: conn.execute("INSERT INTO journal (entry_date, mood, note) VALUES (?,?,?)", (date.today().isoformat(), md.value, nt.value)); conn.commit(); nt.value = ""; load()
             wrap_page(nav_header(t("t14"), m_health), md, ft.Row([nt, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_color=p["accent"], icon_size=36, on_click=add)]), col); load()
 
-        # --- Section 4: Quick Tools & Docs (Vault & Maps removed as requested) ---
+        # --- Section 4: Quick Tools & Docs ---
         def m_tools():
             p = palette()
             def tile(title, ic, col_ic, fn):
@@ -689,14 +697,18 @@ def main(page: ft.Page):
                             out_txt.value = f"Error reading file: {ex}"
                         page.update()
             doc_picker = ft.FilePicker(on_result=on_doc)
-            page.overlay.append(doc_picker)
+            def pick_doc(e):
+                if doc_picker not in page.overlay:
+                    page.overlay.append(doc_picker)
+                    page.update()
+                doc_picker.pick_files(allowed_extensions=["pdf", "docx", "txt"])
             wrap_page(
                 nav_header(t("t20"), m_tools),
-                ft.ElevatedButton("Select PDF / Word / Text", icon=ft.Icons.UPLOAD_FILE, on_click=lambda e: doc_picker.pick_files(allowed_extensions=["pdf", "docx", "txt"])),
+                ft.ElevatedButton("Select PDF / Word / Text", icon=ft.Icons.UPLOAD_FILE, on_click=pick_doc),
                 status, out_txt
             )
 
-        # --- Home Screen (Cyber-Blue Glow UI matching reference image) ---
+        # --- Home Screen (Cyber-Blue Glow UI) ---
         def show_home():
             state["view"] = "home"
             p = palette()
@@ -716,7 +728,6 @@ def main(page: ft.Page):
                 ft.IconButton(ft.Icons.PALETTE, icon_color=p["glow"], tooltip=t("theme_btn"), on_click=cycle_theme),
             ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
 
-            # Neon Blue Glowing Ring Balance Widget (inspired by reference image)
             glow_ring = ft.Container(
                 width=210, height=210,
                 border_radius=105,
@@ -739,7 +750,7 @@ def main(page: ft.Page):
                     icon=ft.Icons.IMAGE,
                     bgcolor=p["card"],
                     color=p["text"],
-                    on_click=lambda e: bg_picker.pick_files(allow_multiple=False, allowed_extensions=["png", "jpg", "jpeg", "webp"])
+                    on_click=open_bg_picker
                 ),
                 ft.OutlinedButton(
                     t("bg_clear"),
@@ -785,13 +796,20 @@ def main(page: ft.Page):
                 ], alignment=ft.MainAxisAlignment.CENTER)
             ], scrollable=True)
 
-        # --- Fullscreen Auth (Password only, Face ID removed as requested) ---
+        # --- Fullscreen Auth (Password only) ---
         def fullscreen_auth(controls):
             p = palette()
             page.clean()
             page.padding = 0
             page.bgcolor = p["bg"]
-            bg = ft.Image(src="icon.png", fit=ft.ImageFit.COVER, opacity=0.45, expand=True)
+            bg = ft.Image(
+                src="icon.png",
+                fit=ft.ImageFit.COVER,
+                opacity=0.35,
+                width=450,
+                height=900,
+                error_content=ft.Container(bgcolor=p["bg"])
+            )
             box = ft.Container(
                 content=ft.Column(controls, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=12, tight=True),
                 bgcolor=ft.Colors.with_opacity(0.88, p["card"]),
@@ -809,6 +827,7 @@ def main(page: ft.Page):
                 ft.Container(content=box, alignment=ft.alignment.center, expand=True),
                 top_lang
             ], expand=True))
+            page.update()
 
         def show_setup(reset=False):
             state["view"] = "setup"
@@ -859,5 +878,6 @@ def main(page: ft.Page):
             ft.Text("Error:", color="red", size=18, weight=ft.FontWeight.BOLD),
             ft.Text(traceback.format_exc(), color="white", size=12, selectable=True)
         )
+        page.update()
 
-ft.app(main)
+ft.app(target=main, assets_dir="assets")
