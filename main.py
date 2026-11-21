@@ -178,13 +178,9 @@ def main(page: ft.Page):
         apply_page_props()
 
         def notify(msg):
-            try:
-                page.open(ft.SnackBar(ft.Text(msg)))
-            except Exception:
-                page.snack_bar = ft.SnackBar(ft.Text(msg))
-                page.snack_bar.open = True
-                page.update()
+            page.open(ft.SnackBar(ft.Text(msg)))
 
+        # --- Safe Wallpaper Picker ---
         def on_bg_picked(e: ft.FilePickerResultEvent):
             try:
                 if e.files and len(e.files) > 0:
@@ -266,7 +262,7 @@ def main(page: ft.Page):
                     "text": "#0F172A",
                     "sub": "#475569",
                     "accent": "#2563EB",
-                    "glow": "#3B82F6"
+                    "glow": "#93C5FD"
                 }
             elif state["theme"] == "navy":
                 return {
@@ -295,17 +291,25 @@ def main(page: ft.Page):
             page.padding = 0
             page.bgcolor = p["bg"]
 
-            bg_deco = None
-            if state["bg"] and os.path.exists(state["bg"]):
-                bg_deco = ft.DecorationImage(src=state["bg"], fit=ft.ImageFit.COVER, opacity=0.28)
-
             inner = ft.Container(
                 content=ft.Column(content_controls, spacing=12, scroll=ft.ScrollMode.AUTO if scrollable else None),
                 padding=16,
-                expand=True,
-                image=bg_deco
+                expand=True
             )
-            page.add(inner)
+
+            if state["bg"] and os.path.exists(state["bg"]):
+                bg_img = ft.Image(
+                    src=state["bg"],
+                    fit=ft.ImageFit.COVER,
+                    filter_quality=ft.FilterQuality.LOW,
+                    opacity=0.25,
+                    width=450,
+                    height=900,
+                    error_content=ft.Container(bgcolor=p["bg"])
+                )
+                page.add(ft.Stack([bg_img, inner], expand=True))
+            else:
+                page.add(inner)
             page.update()
 
         def nav_header(title, back_fn):
@@ -682,8 +686,7 @@ def main(page: ft.Page):
                                     xml_content = z.read("word/document.xml")
                                 tree = ET.fromstring(xml_content)
                                 paragraphs = ["".join(elem.itertext()) for elem in tree.iter() if elem.tag.endswith("}p")]
-                                out_txt.value = "
-".join(paragraphs) or "Empty document"
+                                out_txt.value = chr(10).join(paragraphs) or "Empty document"
                             else:
                                 with open(fp, "rb") as f:
                                     raw = f.read().decode("latin-1", errors="ignore")
@@ -694,15 +697,14 @@ def main(page: ft.Page):
                             out_txt.value = f"Error reading file: {ex}"
                         page.update()
             doc_picker = ft.FilePicker(on_result=on_doc)
-            def open_doc_picker(e):
+            def open_doc(e):
                 if doc_picker not in page.overlay:
                     page.overlay.append(doc_picker)
                     page.update()
                 doc_picker.pick_files(allowed_extensions=["pdf", "docx", "txt"])
-
             wrap_page(
                 nav_header(t("t20"), m_tools),
-                ft.ElevatedButton("Select PDF / Word / Text", icon=ft.Icons.UPLOAD_FILE, on_click=open_doc_picker),
+                ft.ElevatedButton("Select PDF / Word / Text", icon=ft.Icons.UPLOAD_FILE, on_click=open_doc),
                 status, out_txt
             )
 
@@ -730,7 +732,7 @@ def main(page: ft.Page):
                 width=200, height=200,
                 border_radius=100,
                 alignment=ft.alignment.center,
-                bgcolor=ft.Colors.with_opacity(0.12, p["accent"]),
+                bgcolor=p["card"],
                 border=ft.border.all(3, p["glow"]),
                 content=ft.Column([
                     ft.Text(f"{net_bal:,.0f}", size=32, weight=ft.FontWeight.BOLD, color=p["text"]),
@@ -790,33 +792,33 @@ def main(page: ft.Page):
                 ], alignment=ft.MainAxisAlignment.CENTER)
             ], scrollable=True)
 
-        # --- Lightweight Android 8 Compatible Auth Screen (No Stack/Shadow blocking input) ---
+        # --- Android 8 Safe Auth Screen (No Stack/Shadow blocking touch) ---
         def fullscreen_auth(controls):
             p = palette()
             page.clean()
-            page.padding = 0
+            page.padding = 16
             page.bgcolor = p["bg"]
 
-            top_lang = ft.Row([
+            top_row = ft.Row([
                 ft.OutlinedButton(t("lang_btn"), on_click=toggle_lang)
             ], alignment=ft.MainAxisAlignment.END)
 
             avatar = ft.Container(
-                width=110,
-                height=110,
-                border_radius=55,
-                border=ft.border.all(2.5, p["glow"]),
-                clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
                 content=ft.Image(
                     src="icon.png",
                     width=110,
                     height=110,
                     fit=ft.ImageFit.COVER,
-                    error_content=ft.Icon(ft.Icons.LOCK_PERSON, size=50, color=p["glow"])
-                )
+                    error_content=ft.Icon(ft.Icons.LOCK_PERSON, size=60, color=p["glow"])
+                ),
+                width=114,
+                height=114,
+                border_radius=57,
+                border=ft.border.all(2.5, p["glow"]),
+                alignment=ft.alignment.center
             )
 
-            box = ft.Container(
+            card = ft.Container(
                 content=ft.Column(
                     [avatar] + controls,
                     horizontal_alignment=ft.CrossAxisAlignment.CENTER,
@@ -830,14 +832,15 @@ def main(page: ft.Page):
             )
 
             page.add(
-                ft.Container(
-                    padding=16,
-                    expand=True,
-                    content=ft.Column(
-                        [top_lang, ft.Divider(height=15, color="transparent"), box],
-                        scroll=ft.ScrollMode.AUTO,
-                        horizontal_alignment=ft.CrossAxisAlignment.CENTER
-                    )
+                ft.Column(
+                    [
+                        top_row,
+                        ft.Divider(height=15, color="transparent"),
+                        card
+                    ],
+                    scroll=ft.ScrollMode.AUTO,
+                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                    expand=True
                 )
             )
             page.update()
@@ -859,7 +862,7 @@ def main(page: ft.Page):
             fullscreen_auth([
                 ft.Text(t("setup_title") if reset else f"{t('welcome')} {info.get('client_name', '')}", size=20, weight=ft.FontWeight.BOLD, color=p["text"], text_align=ft.TextAlign.CENTER),
                 p1, p2, err,
-                ft.ElevatedButton(t("save_enter"), bgcolor=p["accent"], color="white", on_click=save, width=220, height=45)
+                ft.ElevatedButton(t("save_enter"), bgcolor=p["accent"], color="white", on_click=save, width=220, height=46)
             ])
 
         def show_login(saved_h):
@@ -875,7 +878,7 @@ def main(page: ft.Page):
             fullscreen_auth([
                 ft.Text(info.get("app_title", "المساعد الشخصي"), size=22, weight=ft.FontWeight.BOLD, color=p["text"], text_align=ft.TextAlign.CENTER),
                 pw, err,
-                ft.ElevatedButton(t("unlock_btn"), bgcolor=p["accent"], color="white", on_click=login, width=220, height=45)
+                ft.ElevatedButton(t("unlock_btn"), bgcolor=p["accent"], color="white", on_click=login, width=220, height=46)
             ])
 
         row = conn.execute("SELECT password_hash FROM security WHERE id=1").fetchone()
