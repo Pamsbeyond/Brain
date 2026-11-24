@@ -24,6 +24,12 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Setup Android SDK & Accept Licenses
+        uses: android-actions/setup-android@v3
+
+      - name: Accept all Android SDK licenses
+        run: yes | sdkmanager --licenses || true
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
