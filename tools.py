@@ -1,116 +1,175 @@
-import flet as ft
-import asyncio, random, string, base64, urllib.parse
-from datetime import datetime, date
+import urllib.request
+import urllib.parse
+import json
+import re
+import base64
 
-def build_screens(page, conn, notify, nav_header, wrap_page, show_home):
-    # --- القسم 1: الوقت والمهام ---
-    def menu_prod():
-        wrap_page(
-            nav_header("1. إدارة الوقت والمهام", show_home), ft.Divider(),
-            ft.ListTile(leading=ft.Icon(ft.Icons.CHECK_CIRCLE, color="#1E88E5"), title=ft.Text("1. قائمة المهام والأولويات"), on_click=lambda e: s_todo()),
-            ft.ListTile(leading=ft.Icon(ft.Icons.TIMER, color="#E53935"), title=ft.Text("2. مؤقت بومودورو (25/5)"), on_click=lambda e: s_pomo()),
-            ft.ListTile(leading=ft.Icon(ft.Icons.CALENDAR_MONTH, color="#43A047"), title=ft.Text("3. الجدول الأسبوعي"), on_click=lambda e: s_sched()),
-            ft.ListTile(leading=ft.Icon(ft.Icons.NOTIFICATIONS_ACTIVE, color="#FB8C00"), title=ft.Text("4. تذكير الأدوية والمواعيد"), on_click=lambda e: s_rem()),
-            ft.ListTile(leading=ft.Icon(ft.Icons.LOCAL_FIRE_DEPARTMENT, color="#8E24AA"), title=ft.Text("5. متتبع العادات اليومية"), on_click=lambda e: s_habit()),
-            ft.ListTile(leading=ft.Icon(ft.Icons.HOURGLASS_BOTTOM, color="#00897B"), title=ft.Text("6. العد التنازلي للمناسبات"), on_click=lambda e: s_count()),
-        )
+GOV_CODES = {
+    "01": "القاهرة", "02": "الإسكندرية", "03": "بورسعيد", "04": "السويس",
+    "11": "دمياط", "12": "الدقهلية", "13": "الشرقية", "14": "القليوبية",
+    "15": "كفر الشيخ", "16": "الغربية", "17": "المنوفية", "18": "البحيرة",
+    "19": "الإسماعيلية", "21": "الجيزة", "22": "بني سويف", "23": "الفيوم",
+    "24": "المنيا", "25": "أسيوط", "26": "سوهاج", "27": "قنا",
+    "28": "أسوان", "29": "الأقصر", "31": "البحر الأحمر", "32": "الوادي الجديد",
+    "33": "مطروح", "34": "شمال سيناء", "35": "جنوب سيناء", "88": "خارج الجمهورية"
+}
 
-    def s_todo():
-        t_in = ft.TextField(label="المهمة...", expand=True)
-        p_dd = ft.Dropdown(width=105, value="متوسط", options=[ft.dropdown.Option(x) for x in ["عاجل","متوسط","عادي"]])
-        col = ft.Column(spacing=6)
-        def load():
-            col.controls.clear()
-            for tid, title, prio, done in conn.execute("SELECT id, title, priority, done FROM tasks WHERE reminder_time IS NULL ORDER BY done ASC, id DESC"):
-                c = "#E53935" if prio=="عاجل" else ("#FB8C00" if prio=="متوسط" else "#43A047")
-                col.controls.append(ft.Container(bgcolor="#F5F5F5", padding=8, border_radius=8, content=ft.Row([
-                    ft.Checkbox(value=bool(done), on_change=lambda e, i=tid: (conn.execute("UPDATE tasks SET done=? WHERE id=?", (1 if e.control.value else 0, i)), conn.commit(), load())),
-                    ft.Text(title, expand=True),
-                    ft.Container(ft.Text(prio, color="white", size=11), bgcolor=c, padding=4, border_radius=6),
-                    ft.IconButton(ft.Icons.DELETE, icon_color="red", on_click=lambda e, i=tid: (conn.execute("DELETE FROM tasks WHERE id=?", (i,)), conn.commit(), load()))
-                ])))
-            page.update()
-        def add(e):
-            if t_in.value and t_in.value.strip():
-                conn.execute("INSERT INTO tasks (title, priority) VALUES (?,?)", (t_in.value.strip(), p_dd.value))
-                conn.commit(); t_in.value = ""; load()
-        wrap_page(nav_header("قائمة المهام", menu_prod), ft.Row([t_in, p_dd, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_size=35, on_click=add)]), ft.Divider(), col); load()
+def parse_egyptian_id(nid: str):
+    nid = re.sub(r"\D", "", str(nid))
+    if len(nid) != 14:
+        return None
+    century = "19" if nid[0] == "2" else ("20" if nid[0] == "3" else None)
+    if not century:
+        return None
+    year = f"{century}{nid[1:3]}"
+    month = nid[3:5]
+    day = nid[5:7]
+    gov = GOV_CODES.get(nid[7:9], "غير محدد")
+    gender = "ذكر" if int(nid[12]) % 2 == 1 else "أنثى"
+    return {
+        "nid": nid,
+        "birth_date": f"{year}-{month}-{day}",
+        "governorate": gov,
+        "gender": gender
+    }
 
-    def s_pomo():
-        st = {"sec": 1500, "run": False}
-        txt = ft.Text("25:00", size=48, weight=ft.FontWeight.BOLD, color="#1E88E5")
-        async def tick():
-            while st["run"] and st["sec"] > 0:
-                await asyncio.sleep(1)
-                if not st["run"]: break
-                st["sec"] -= 1; m, s = divmod(st["sec"], 60); txt.value = f"{m:02d}:{s:02d}"; page.update()
-            if st["sec"] == 0 and st["run"]: st["run"] = False; notify("انتهى الوقت!")
-        wrap_page(nav_header("مؤقت بومودورو", lambda: (st.update({"run": False}), menu_prod())), ft.Column([
-            ft.Divider(height=20), txt,
-            ft.Row([ft.ElevatedButton("بدء", on_click=lambda e: (st.update({"run": True}), page.run_task(tick)) if not st["run"] else None), ft.ElevatedButton("إيقاف", on_click=lambda e: st.update({"run": False}))], alignment=ft.MainAxisAlignment.CENTER),
-            ft.Row([ft.OutlinedButton("عمل 25د", on_click=lambda e: (st.update({"run": False, "sec": 1500}), setattr(txt, "value", "25:00"), page.update())), ft.OutlinedButton("راحة 5د", on_click=lambda e: (st.update({"run": False, "sec": 300}), setattr(txt, "value", "05:00"), page.update()))], alignment=ft.MainAxisAlignment.CENTER)
-        ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=15))
+def _call_ocr(image_path: str, api_key: str):
+    with open(image_path, "rb") as f:
+        img_b64 = base64.b64encode(f.read()).decode("utf-8")
+    ext = image_path.split(".")[-1].lower()
+    if ext == "jpg":
+        ext = "jpeg"
+    data = urllib.parse.urlencode({
+        "apikey": api_key,
+        "base64Image": f"data:image/{ext};base64,{img_b64}",
+        "language": "ara",
+        "isOverlayRequired": "false"
+    }).encode("utf-8")
+    req = urllib.request.Request("https://api.ocr.space/parse/image", data=data)
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        res = json.loads(resp.read().decode("utf-8"))
+    parsed = res.get("ParsedResults", [])
+    if not parsed:
+        return ""
+    return parsed[0].get("ParsedText", "").strip()
 
-    def s_sched():
-        d_dd = ft.Dropdown(width=115, value="السبت", options=[ft.dropdown.Option(d) for d in ["السبت","الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة"]])
-        tm = ft.TextField(label="الوقت", width=110); ac = ft.TextField(label="الموعد", expand=True); col = ft.Column(spacing=6)
-        def load():
-            col.controls.clear()
-            for sid, d, t, a in conn.execute("SELECT id, day, time_slot, activity FROM schedule ORDER BY id DESC"):
-                col.controls.append(ft.Container(bgcolor="#E8F5E9", padding=8, border_radius=8, content=ft.Row([ft.Text(f"{d} ({t})", weight=ft.FontWeight.BOLD), ft.Text(a, expand=True), ft.IconButton(ft.Icons.DELETE, icon_color="red", on_click=lambda e, i=sid: (conn.execute("DELETE FROM schedule WHERE id=?", (i,)), conn.commit(), load()))])))
-            page.update()
-        def add(e):
-            if ac.value and ac.value.strip(): conn.execute("INSERT INTO schedule (day, time_slot, activity) VALUES (?,?,?)", (d_dd.value, tm.value or "", ac.value)); conn.commit(); ac.value = ""; load()
-        wrap_page(nav_header("الجدول الأسبوعي", menu_prod), ft.Row([d_dd, tm]), ft.Row([ac, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_size=35, on_click=add)]), ft.Divider(), col); load()
+def extract_id_from_image(image_path: str, api_key: str = "helloworld"):
+    try:
+        full_text = _call_ocr(image_path, api_key)
+        if not full_text:
+            return {"ok": False, "text": "", "nid": "", "name": "", "address": ""}
+        trans = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+        clean_text = full_text.translate(trans)
+        match = re.search(r"\d{14}", clean_text.replace(" ", ""))
+        nid = match.group(0) if match else ""
 
-    def s_rem():
-        rt = ft.TextField(label="الدواء/الموعد", expand=True); rh = ft.TextField(label="الساعة", width=110); col = ft.Column(spacing=6)
-        def load():
-            col.controls.clear()
-            for rid, t, h in conn.execute("SELECT id, title, reminder_time FROM tasks WHERE reminder_time IS NOT NULL ORDER BY id DESC"):
-                col.controls.append(ft.Container(bgcolor="#FFF3E0", padding=8, border_radius=8, content=ft.Row([ft.Icon(ft.Icons.ALARM, color="#FB8C00"), ft.Text(f"{t} - {h}", expand=True), ft.IconButton(ft.Icons.DELETE, icon_color="red", on_click=lambda e, i=rid: (conn.execute("DELETE FROM tasks WHERE id=?", (i,)), conn.commit(), load()))])))
-            page.update()
-        def add(e):
-            if rt.value and rt.value.strip(): conn.execute("INSERT INTO tasks (title, priority, reminder_time) VALUES (?,'عاجل',?)", (rt.value, rh.value or "")); conn.commit(); rt.value = ""; rh.value = ""; notify("تم الحفظ"); load()
-        wrap_page(nav_header("تذكير الأدوية", menu_prod), ft.Row([rt, rh, ft.IconButton(ft.Icons.ADD_ALARM, icon_size=35, on_click=add)]), ft.Divider(), col); load()
+        ignore_words = ["جمهورية", "مصر", "العربية", "بطاقة", "تحقيق", "الشخصية", "الرقم", "القومي", "تاريخ"]
+        lines = [l.strip() for l in full_text.splitlines() if len(l.strip()) > 3]
+        arabic_lines = [
+            l for l in lines
+            if re.search(r"[\u0600-\u06FF]", l) and not any(w in l for w in ignore_words)
+        ]
 
-    def s_habit():
-        hi = ft.TextField(label="عادة جديدة...", expand=True); col = ft.Column(spacing=8); td = date.today().isoformat()
-        def load():
-            col.controls.clear()
-            for hid, nm, st, ld in conn.execute("SELECT id, name, streak, last_done FROM habits"):
-                done = (ld == td)
-                col.controls.append(ft.Container(bgcolor="#F3E5F5", padding=10, border_radius=10, content=ft.Row([
-                    ft.Column([ft.Text(nm, weight=ft.FontWeight.BOLD), ft.Text(f"الاستمرار: {st} أيام", size=12)], expand=True),
-                    ft.ElevatedButton("تم" if done else "إنجاز", disabled=done, on_click=lambda e, i=hid, s=st: (conn.execute("UPDATE habits SET streak=?, last_done=? WHERE id=?", (s+1, td, i)), conn.commit(), load())),
-                    ft.IconButton(ft.Icons.DELETE, icon_color="red", on_click=lambda e, i=hid: (conn.execute("DELETE FROM habits WHERE id=?", (i,)), conn.commit(), load()))
-                ])))
-            page.update()
-        def add(e):
-            if hi.value and hi.value.strip(): conn.execute("INSERT INTO habits (name, streak, last_done) VALUES (?,0,'')", (hi.value.strip(),)); conn.commit(); hi.value = ""; load()
-        wrap_page(nav_header("متتبع العادات", menu_prod), ft.Row([hi, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_size=35, on_click=add)]), ft.Divider(), col); load()
+        extracted_name = ""
+        extracted_address = ""
+        if len(arabic_lines) >= 2:
+            extracted_name = f"{arabic_lines[0]} {arabic_lines[1]}".strip()
+        elif len(arabic_lines) == 1:
+            extracted_name = arabic_lines[0]
 
-    def s_count():
-        et = ft.TextField(label="المناسبة", expand=True); ed = ft.TextField(label="YYYY-MM-DD", width=135); col = ft.Column(spacing=8)
-        def load():
-            col.controls.clear()
-            for eid, t, d in conn.execute("SELECT id, title, target_date FROM events"):
-                try: msg = f"متبقي {max(0, (datetime.strptime(d, '%Y-%m-%d') - datetime.now()).days + 1)} يوم"
-                except: msg = "تاريخ غير صالح"
-                col.controls.append(ft.Container(bgcolor="#E0F2F1", padding=10, border_radius=10, content=ft.Row([ft.Column([ft.Text(t, weight=ft.FontWeight.BOLD), ft.Text(f"{msg} ({d})", color="#00897B")], expand=True), ft.IconButton(ft.Icons.DELETE, icon_color="red", on_click=lambda e, i=eid: (conn.execute("DELETE FROM events WHERE id=?", (i,)), conn.commit(), load()))])))
-            page.update()
-        def add(e):
-            if et.value and ed.value: conn.execute("INSERT INTO events (title, target_date) VALUES (?,?)", (et.value, ed.value)); conn.commit(); et.value = ""; ed.value = ""; load()
-        wrap_page(nav_header("العد التنازلي", menu_prod), ft.Row([et, ed, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_size=35, on_click=add)]), ft.Divider(), col); load()
+        if len(arabic_lines) >= 3:
+            extracted_address = " - ".join(arabic_lines[2:4]).strip()
 
-    # --- القسم 2: المالية ---
-    def menu_fin():
-        wrap_page(
-            nav_header("2. الإدارة المالية والشخصية", show_home), ft.Divider(),
-            ft.ListTile(leading=ft.Icon(ft.Icons.RECEIPT_LONG, color="#43A047"), title=ft.Text("7. متتبع المصاريف والدخل"), on_click=lambda e: s_exp()),
-            ft.ListTile(leading=ft.Icon(ft.Icons.SAVINGS, color="#1E88E5"), title=ft.Text("8. حاسبة هدف الادخار"), on_click=lambda e: s_sav()),
-            ft.ListTile(leading=ft.Icon(ft.Icons.HANDSHAKE, color="#E53935"), title=ft.Text("9. سجل الديون والأقساط"), on_click=lambda e: s_debt()),
-            ft.ListTile(leading=ft.Icon(ft.Icons.CALCULATE, color="#8E24AA"), title=ft.Text("10. حاسبة الزكاة والميزانية"), on_click=lambda e: s_zak()),
-        )
+        return {
+            "ok": True,
+            "text": full_text,
+            "nid": nid,
+            "name": extracted_name,
+            "address": extracted_address
+        }
+    except Exception as e:
+        return {"ok": False, "text": str(e), "nid": "", "name": "", "address": ""}
 
+def extract_id_back_from_image(image_path: str, api_key: str = "helloworld"):
+    try:
+        full_text = _call_ocr(image_path, api_key)
+        if not full_text:
+            return {"ok": False, "job": "", "religion": ""}
+        religion = ""
+        for rel in ["مسلم", "مسلمة", "مسيحي", "مسيحية"]:
+            if rel in full_text:
+                religion = rel
+                break
 
+        ignore_words = ["بطاقة", "سارية", "حتى", "تاريخ", "النوع", "الديانة", "الحالة", "الاجتماعية", "أعزب", "آنسة", "متزوج", "متزوجة", "ذكر", "أنثى", "مسلم", "مسلمة", "مسيحي", "مسيحية"]
+        lines = [l.strip() for l in full_text.splitlines() if len(l.strip()) > 3]
+        job_lines = [
+            l for l in lines
+            if re.search(r"[\u0600-\u06FF]", l) and not any(w in l for w in ignore_words)
+        ]
+        job = job_lines[0] if job_lines else ""
+        return {"ok": True, "job": job, "religion": religion}
+    except Exception:
+        return {"ok": False, "job": "", "religion": ""}
+
+def format_gov_record(room_no, guest_name, nid, address, phone, check_in, gov_name="", birth_date="", gender="", job="", religion=""):
+    return (
+        f"غرفة: {room_no} | الاسم: {guest_name} | الرقم القومي: {nid} | "
+        f"الميلاد: {birth_date} | النوع: {gender} | الديانة: {religion or '-'} | "
+        f"المهنة: {job or '-'} | المحافظة: {gov_name} | العنوان: {address or '-'} | "
+        f"الهاتف: {phone or '-'} | الدخول: {check_in}"
+    )
+
+def build_whatsapp_url(phone_number: str, message_text: str):
+    clean_phone = re.sub(r"\D", "", str(phone_number or ""))
+    if clean_phone.startswith("01") and len(clean_phone) == 11:
+        clean_phone = "2" + clean_phone
+    encoded_msg = urllib.parse.quote(message_text)
+    if clean_phone:
+        return f"https://wa.me/{clean_phone}?text={encoded_msg}"
+    return f"https://wa.me/?text={encoded_msg}"
+
+def build_autofill_js(guest_data: dict):
+    payload = json.dumps(guest_data, ensure_ascii=False)
+    return f"""
+    (function() {{
+        const data = {payload};
+        const map = [
+            {{ keys: ['name', 'fullname', 'guest', 'اسم', 'النزيل'], val: data.name }},
+            {{ keys: ['nid', 'national', 'ssn', 'id_no', 'identity', 'قومي', 'بطاقة', 'هوية'], val: data.nid }},
+            {{ keys: ['address', 'addr', 'street', 'عنوان', 'محل'], val: data.address }},
+            {{ keys: ['phone', 'mobile', 'tel', 'هاتف', 'محمول', 'موبايل'], val: data.phone }},
+            {{ keys: ['job', 'profession', 'work', 'occupation', 'مهنة', 'وظيفة'], val: data.job }},
+            {{ keys: ['religion', 'ديانة'], val: data.religion }},
+            {{ keys: ['room', 'غرفة'], val: String(data.room_no || '') }},
+            {{ keys: ['birth', 'dob', 'ميلاد'], val: data.birth_date }},
+            {{ keys: ['gov', 'city', 'محافظة'], val: data.governorate }},
+            {{ keys: ['checkin', 'arrival', 'دخول'], val: data.check_in }}
+        ];
+
+        let filled = 0;
+        const inputs = document.querySelectorAll('input, textarea, select');
+        inputs.forEach(el => {{
+            if (el.type === 'hidden' || el.disabled || el.readOnly) return;
+            const hint = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.placeholder || '') + ' ' + (el.getAttribute('aria-label') || '')).toLowerCase();
+            let labelText = '';
+            if (el.id) {{
+                const lbl = document.querySelector(`label[for="${{el.id}}"]`);
+                if (lbl) labelText = lbl.innerText.toLowerCase();
+            }}
+            const combined = hint + ' ' + labelText;
+            for (const item of map) {{
+                if (!item.val) continue;
+                if (item.keys.some(k => combined.includes(k))) {{
+                    el.focus();
+                    el.value = item.val;
+                    el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                    el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                    filled++;
+                    break;
+                }}
+            }}
+        }});
+        return filled;
+    }})();
+    """

@@ -1,38 +1,30 @@
 import flet as ft
-import json, sqlite3, hashlib, os, traceback, asyncio, random, string, shutil
-from datetime import datetime, date
+import json, sqlite3, hashlib, os, traceback, shutil, csv
+from datetime import datetime, date, timedelta
+from tools import (
+    parse_egyptian_id,
+    extract_id_from_image,
+    extract_id_back_from_image,
+    format_gov_record,
+    build_whatsapp_url,
+    build_autofill_js
+)
+
+try:
+    import flet_webview as fwv
+    HAS_WEBVIEW = True
+except Exception:
+    fwv = None
+    HAS_WEBVIEW = False
 
 def get_storage_dir():
     storage = os.getenv("FLET_APP_STORAGE_DATA")
     if storage and os.path.exists(storage):
         return storage
-    base = os.path.dirname(os.path.abspath(__file__))
-    return base
+    return os.path.dirname(os.path.abspath(__file__))
 
 def get_db_path():
-    return os.path.join(get_storage_dir(), "user_vault.db")
-
-def init_db():
-    conn = sqlite3.connect(get_db_path(), check_same_thread=False)
-    for q in [
-        "CREATE TABLE IF NOT EXISTS security (id INTEGER PRIMARY KEY, password_hash TEXT)",
-        "CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT)",
-        "CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, priority TEXT, reminder_time TEXT, done INTEGER DEFAULT 0)",
-        "CREATE TABLE IF NOT EXISTS schedule (id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT, time_slot TEXT, activity TEXT)",
-        "CREATE TABLE IF NOT EXISTS habits (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, streak INTEGER DEFAULT 0, last_done TEXT)",
-        "CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, target_date TEXT)",
-        "CREATE TABLE IF NOT EXISTS expenses (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT, category TEXT, amount REAL, note TEXT)",
-        "CREATE TABLE IF NOT EXISTS debts (id INTEGER PRIMARY KEY AUTOINCREMENT, person TEXT, kind TEXT, amount REAL, due_date TEXT)",
-        "CREATE TABLE IF NOT EXISTS journal (id INTEGER PRIMARY KEY AUTOINCREMENT, entry_date TEXT, mood TEXT, note TEXT)",
-        "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, content TEXT)",
-        "CREATE TABLE IF NOT EXISTS shopping (id INTEGER PRIMARY KEY AUTOINCREMENT, item TEXT, price REAL, bought INTEGER DEFAULT 0)",
-        "CREATE TABLE IF NOT EXISTS passwords (id INTEGER PRIMARY KEY AUTOINCREMENT, site TEXT, username TEXT, pass_val TEXT)"
-    ]:
-        conn.execute(q)
-    conn.commit()
-    return conn
-
-hash_pw = lambda p: hashlib.sha256(p.encode()).hexdigest()
+    return os.path.join(get_storage_dir(), "hotel_manager.db")
 
 def load_info():
     base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -41,138 +33,146 @@ def load_info():
             try:
                 with open(p, "r", encoding="utf-8") as f:
                     return json.load(f)
-            except:
+            except Exception:
                 pass
-    return {"client_name": "عميلنا العزيز", "app_title": "المساعد الشخصي"}
+    return {
+        "hotel_name": "فندق الواحة الصغير",
+        "app_title": "نظام إدارة الفندق",
+        "total_rooms": 38,
+        "permanent_rooms": 20,
+        "gov_portal_url": "https://www.digital.gov.eg",
+        "gov_whatsapp_number": "201000000000",
+        "ocr_api_key": "helloworld",
+        "emp1_name": "أحمد محمد",
+        "emp2_name": "محمود علي"
+    }
+
+hash_pw = lambda p: hashlib.sha256(p.encode()).hexdigest()
+
+def init_db():
+    conn = sqlite3.connect(get_db_path(), check_same_thread=False)
+    for q in [
+        "CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT)",
+        """CREATE TABLE IF NOT EXISTS employees (
+            id INTEGER PRIMARY KEY,
+            name TEXT,
+            pin_hash TEXT,
+            photo_path TEXT
+        )""",
+        """CREATE TABLE IF NOT EXISTS rooms (
+            room_no INTEGER PRIMARY KEY,
+            room_type TEXT,
+            status TEXT,
+            guest_name TEXT,
+            national_id TEXT,
+            phone TEXT,
+            address TEXT,
+            job TEXT DEFAULT '',
+            religion TEXT DEFAULT '',
+            id_photo_path TEXT,
+            id_back_path TEXT DEFAULT '',
+            check_in_date TEXT,
+            due_date TEXT,
+            rate REAL DEFAULT 0,
+            paid REAL DEFAULT 0,
+            notes TEXT
+        )""",
+        """CREATE TABLE IF NOT EXISTS transactions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            emp_name TEXT,
+            kind TEXT,
+            amount REAL,
+            room_no INTEGER,
+            note TEXT,
+            created_at TEXT
+        )""",
+        """CREATE TABLE IF NOT EXISTS handovers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            from_emp TEXT,
+            cash_amount REAL,
+            note TEXT,
+            created_at TEXT
+        )""",
+        """CREATE TABLE IF NOT EXISTS gov_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            room_no INTEGER,
+            guest_name TEXT,
+            national_id TEXT,
+            birth_date TEXT,
+            gender TEXT,
+            governorate TEXT,
+            address TEXT,
+            job TEXT DEFAULT '',
+            religion TEXT DEFAULT '',
+            phone TEXT,
+            check_in_date TEXT,
+            emp_name TEXT,
+            created_at TEXT
+        )"""
+    ]:
+        conn.execute(q)
+
+    # ترقية الجداول القديمة إن وجدت
+    for alter_q in [
+        "ALTER TABLE rooms ADD COLUMN job TEXT DEFAULT ''",
+        "ALTER TABLE rooms ADD COLUMN religion TEXT DEFAULT ''",
+        "ALTER TABLE rooms ADD COLUMN id_back_path TEXT DEFAULT ''",
+        "ALTER TABLE gov_logs ADD COLUMN job TEXT DEFAULT ''",
+        "ALTER TABLE gov_logs ADD COLUMN religion TEXT DEFAULT ''"
+    ]:
+        try:
+            conn.execute(alter_q)
+        except Exception:
+            pass
+
+    info = load_info()
+    if conn.execute("SELECT COUNT(*) FROM employees").fetchone()[0] == 0:
+        conn.execute("INSERT INTO employees (id, name, pin_hash, photo_path) VALUES (1, ?, ?, '')",
+                     (info.get("emp1_name", "الموظف الأول"), hash_pw("1111")))
+        conn.execute("INSERT INTO employees (id, name, pin_hash, photo_path) VALUES (2, ?, ?, '')",
+                     (info.get("emp2_name", "الموظف الثاني"), hash_pw("2222")))
+
+    if conn.execute("SELECT COUNT(*) FROM rooms").fetchone()[0] == 0:
+        total = int(info.get("total_rooms", 38))
+        perm = int(info.get("permanent_rooms", 20))
+        for r in range(1, total + 1):
+            if r <= perm:
+                conn.execute(
+                    """INSERT INTO rooms (room_no, room_type, status, guest_name, national_id, phone, address, job, religion, id_photo_path, id_back_path, check_in_date, due_date, rate, paid, notes)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (r, "permanent", "occupied", f"مقيم غرفة {r}", "", "", "", "", "", "", "", date.today().isoformat(),
+                     (date.today() + timedelta(days=30)).isoformat(), 3000.0, 3000.0, "")
+                )
+            else:
+                conn.execute(
+                    """INSERT INTO rooms (room_no, room_type, status, guest_name, national_id, phone, address, job, religion, id_photo_path, id_back_path, check_in_date, due_date, rate, paid, notes)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (r, "daily", "vacant", "", "", "", "", "", "", "", "", "", "", 350.0, 0.0, "")
+                )
+    conn.commit()
+    return conn
 
 def get_setting(conn, key, default=""):
     row = conn.execute("SELECT v FROM settings WHERE k=?", (key,)).fetchone()
-    return row[0] if row else default
+    return row[0] if (row and row[0] != "") else default
 
 def set_setting(conn, key, val):
     conn.execute("INSERT OR REPLACE INTO settings (k, v) VALUES (?, ?)", (key, str(val)))
     conn.commit()
-
-TR = {
-    "ar": {
-        "welcome": "أهلاً بك،",
-        "subtitle": "مساعدك الشخصي المتكامل",
-        "balance": "الرصيد الصافي",
-        "bg_btn": "تغيير الخلفية",
-        "bg_clear": "إزالة الخلفية",
-        "theme_btn": "الثيم",
-        "lang_btn": "EN",
-        "cat1": "إدارة الوقت والمهام",
-        "cat1_sub": "المهام، بومودورو، الجدول، الأدوية، العادات، العد التنازلي",
-        "cat2": "الإدارة المالية والشخصية",
-        "cat2_sub": "المصاريف، الادخار، الديون، حاسبة الزكاة",
-        "cat3": "الصحة ونمط الحياة",
-        "cat3_sub": "شرب الماء، BMI، السبحة، مفكرة الامتنان",
-        "cat4": "الأدوات السريعة والملفات",
-        "cat4_sub": "الملاحظات، التسوق، كلمات المرور، العمر، الوحدات، قارئ الملفات",
-        "change_pw": "تغيير كلمة السر",
-        "setup_title": "تعيين كلمة سر",
-        "new_pw": "كلمة السر الجديدة",
-        "conf_pw": "تأكيد كلمة السر",
-        "save_enter": "حفظ ودخول",
-        "pw_label": "كلمة السر",
-        "unlock_btn": "فتح التطبيق",
-        "pw_short": "4 أحرف/أرقام على الأقل",
-        "pw_mismatch": "كلمتا السر غير متطابقتين",
-        "pw_wrong": "كلمة السر غير صحيحة",
-        "bg_updated": "تم تحديث الخلفية بنجاح",
-        "bg_removed": "تمت إزالة الخلفية",
-        "bg_err": "تعذر تحميل الصورة، اختر صورة أصغر",
-        "t1": "1. قائمة المهام والأولويات",
-        "t2": "2. مؤقت بومودورو (25/5)",
-        "t3": "3. الجدول الأسبوعي",
-        "t4": "4. تذكير الأدوية والمواعيد",
-        "t5": "5. متتبع العادات اليومية",
-        "t6": "6. العد التنازلي للمناسبات",
-        "t7": "7. متتبع المصاريف والدخل",
-        "t8": "8. حاسبة هدف الادخار",
-        "t9": "9. سجل الديون والأقساط",
-        "t10": "10. حاسبة الزكاة والميزانية",
-        "t11": "11. متتبع شرب الماء",
-        "t12": "12. حاسبة كتلة الجسم BMI",
-        "t13": "13. السبحة الإلكترونية",
-        "t14": "14. مفكرة الامتنان والمزاج",
-        "t15": "15. الملاحظات السريعة",
-        "t16": "16. قائمة التسوق",
-        "t17": "17. خزنة كلمات المرور ومولدها",
-        "t18": "18. حاسبة العمر الدقيقة",
-        "t19": "19. محول الوحدات (طول/وزن)",
-        "t20": "20. قارئ ملفات PDF و Word"
-    },
-    "en": {
-        "welcome": "Welcome back,",
-        "subtitle": "Your All-in-One Personal Assistant",
-        "balance": "Net Balance",
-        "bg_btn": "Wallpaper",
-        "bg_clear": "Clear BG",
-        "theme_btn": "Theme",
-        "lang_btn": "عربي",
-        "cat1": "Time & Task Management",
-        "cat1_sub": "Tasks, Pomodoro, Schedule, Meds, Habits, Countdown",
-        "cat2": "Finance & Budget",
-        "cat2_sub": "Expenses, Savings, Debts, Zakat Calculator",
-        "cat3": "Health & Lifestyle",
-        "cat3_sub": "Water Tracker, BMI, Tasbih, Gratitude Journal",
-        "cat4": "Quick Tools & Docs",
-        "cat4_sub": "Notes, Shopping, Passwords, Age, Units, PDF/Word Reader",
-        "change_pw": "Change Password",
-        "setup_title": "Set Password",
-        "new_pw": "New Password",
-        "conf_pw": "Confirm Password",
-        "save_enter": "Save & Enter",
-        "pw_label": "Password",
-        "unlock_btn": "Unlock App",
-        "pw_short": "Minimum 4 characters",
-        "pw_mismatch": "Passwords do not match",
-        "pw_wrong": "Incorrect password",
-        "bg_updated": "Wallpaper updated successfully",
-        "bg_removed": "Wallpaper removed",
-        "bg_err": "Failed to load image, pick a smaller one",
-        "t1": "1. Tasks & Priorities",
-        "t2": "2. Pomodoro Timer (25/5)",
-        "t3": "3. Weekly Schedule",
-        "t4": "4. Medication & Reminders",
-        "t5": "5. Daily Habit Tracker",
-        "t6": "6. Event Countdown",
-        "t7": "7. Income & Expense Tracker",
-        "t8": "8. Savings Goal Calculator",
-        "t9": "9. Debts & Installments",
-        "t10": "10. Zakat & Budget Calculator",
-        "t11": "11. Water Intake Tracker",
-        "t12": "12. BMI Calculator",
-        "t13": "13. Digital Tasbih",
-        "t14": "14. Gratitude & Mood Journal",
-        "t15": "15. Quick Notes",
-        "t16": "16. Shopping List",
-        "t17": "17. Password Vault & Generator",
-        "t18": "18. Exact Age Calculator",
-        "t19": "19. Unit Converter",
-        "t20": "20. PDF & Word Reader"
-    }
-}
 
 def main(page: ft.Page):
     try:
         conn = init_db()
         info = load_info()
         state = {
-            "lang": get_setting(conn, "lang", "ar"),
-            "theme": get_setting(conn, "theme", "cyber"),
-            "bg": get_setting(conn, "bg_path", ""),
-            "view": "home"
+            "theme": get_setting(conn, "theme", "navy"),
+            "active_emp": None,
+            "filter": "all"
         }
 
-        def t(k):
-            return TR.get(state["lang"], TR["ar"]).get(k, k)
-
         def apply_page_props():
-            page.title = info.get("app_title", "المساعد الشخصي")
-            page.rtl = (state["lang"] == "ar")
+            page.title = get_setting(conn, "hotel_name", info.get("hotel_name", "إدارة الفندق"))
+            page.rtl = True
             page.theme_mode = ft.ThemeMode.LIGHT if state["theme"] == "light" else ft.ThemeMode.DARK
 
         apply_page_props()
@@ -180,720 +180,719 @@ def main(page: ft.Page):
         def notify(msg):
             page.open(ft.SnackBar(ft.Text(msg)))
 
-        # --- Safe Wallpaper Picker ---
-        def on_bg_picked(e: ft.FilePickerResultEvent):
-            try:
-                if e.files and len(e.files) > 0:
-                    f = e.files[0]
-                    src_path = getattr(f, "path", None)
-                    if src_path and os.path.exists(src_path):
-                        size_mb = os.path.getsize(src_path) / (1024 * 1024)
-                        if size_mb > 8.0:
-                            notify(t("bg_err"))
-                            return
-                        ext = os.path.splitext(src_path)[1] or ".jpg"
-                        dest_path = os.path.join(get_storage_dir(), f"custom_bg_{int(datetime.now().timestamp())}{ext}")
-                        shutil.copyfile(src_path, dest_path)
-                        old_bg = state["bg"]
-                        if old_bg and os.path.exists(old_bg) and "custom_bg_" in old_bg:
-                            try:
-                                os.remove(old_bg)
-                            except:
-                                pass
-                        state["bg"] = dest_path
-                        set_setting(conn, "bg_path", dest_path)
-                        notify(t("bg_updated"))
-                        if state["view"] == "home":
-                            show_home()
-                    else:
-                        notify(t("bg_err"))
-            except Exception:
-                notify(t("bg_err"))
-
-        bg_picker = ft.FilePicker(on_result=on_bg_picked)
-
-        def open_bg_picker(e):
-            if bg_picker not in page.overlay:
-                page.overlay.append(bg_picker)
-                page.update()
-            bg_picker.pick_files(allow_multiple=False, allowed_extensions=["png", "jpg", "jpeg", "webp"])
-
-        def clear_bg(e=None):
-            old_bg = state["bg"]
-            if old_bg and os.path.exists(old_bg) and "custom_bg_" in old_bg:
-                try:
-                    os.remove(old_bg)
-                except:
-                    pass
-            state["bg"] = ""
-            set_setting(conn, "bg_path", "")
-            notify(t("bg_removed"))
-            if state["view"] == "home":
-                show_home()
-
-        def toggle_lang(e=None):
-            state["lang"] = "en" if state["lang"] == "ar" else "ar"
-            set_setting(conn, "lang", state["lang"])
-            apply_page_props()
-            if state["view"] == "home":
-                show_home()
-            elif state["view"] == "login":
-                row = conn.execute("SELECT password_hash FROM security WHERE id=1").fetchone()
-                if row:
-                    show_login(row[0])
-            elif state["view"] == "setup":
-                show_setup()
-
-        def cycle_theme(e=None):
-            order = ["cyber", "navy", "light"]
-            idx = (order.index(state["theme"]) + 1) % len(order) if state["theme"] in order else 0
-            state["theme"] = order[idx]
-            set_setting(conn, "theme", state["theme"])
-            apply_page_props()
-            if state["view"] == "home":
-                show_home()
+        def copy_text(label, val):
+            if val:
+                page.set_clipboard(str(val))
+                notify(f"تم نسخ {label}")
+            else:
+                notify(f"لا يوجد {label} لنسخه")
 
         def palette():
             if state["theme"] == "light":
-                return {
-                    "bg": "#F2F5FA",
-                    "card": "#FFFFFF",
-                    "border": "#D0D9E8",
-                    "text": "#0F172A",
-                    "sub": "#475569",
-                    "accent": "#2563EB",
-                    "glow": "#93C5FD"
-                }
-            elif state["theme"] == "navy":
-                return {
-                    "bg": "#081226",
-                    "card": "#101E38",
-                    "border": "#1E3A6E",
-                    "text": "#F8FAFC",
-                    "sub": "#94A3B8",
-                    "accent": "#38BDF8",
-                    "glow": "#0284C7"
-                }
-            else:
-                return {
-                    "bg": "#060911",
-                    "card": "#0E1424",
-                    "border": "#1D355E",
-                    "text": "#FFFFFF",
-                    "sub": "#94A3B8",
-                    "accent": "#2979FF",
-                    "glow": "#00B0FF"
-                }
+                return {"bg": "#F1F5F9", "card": "#FFFFFF", "border": "#CBD5E1", "text": "#0F172A", "sub": "#475569", "accent": "#2563EB", "glow": "#0284C7"}
+            return {"bg": "#081226", "card": "#101E38", "border": "#1E3A6E", "text": "#F8FAFC", "sub": "#94A3B8", "accent": "#38BDF8", "glow": "#0EA5E9"}
 
-        def render_screen(content_controls, scrollable=True):
+        def cycle_theme(e=None):
+            state["theme"] = "light" if state["theme"] == "navy" else "navy"
+            set_setting(conn, "theme", state["theme"])
+            apply_page_props()
+            show_home()
+
+        def render_screen(controls, scrollable=True):
             p = palette()
             page.clean()
-            page.padding = 0
+            page.padding = 12
             page.bgcolor = p["bg"]
-
-            inner = ft.Container(
-                content=ft.Column(content_controls, spacing=12, scroll=ft.ScrollMode.AUTO if scrollable else None),
-                padding=16,
-                expand=True
-            )
-
-            if state["bg"] and os.path.exists(state["bg"]):
-                bg_img = ft.Image(
-                    src=state["bg"],
-                    fit=ft.ImageFit.COVER,
-                    filter_quality=ft.FilterQuality.LOW,
-                    opacity=0.25,
-                    width=450,
-                    height=900,
-                    error_content=ft.Container(bgcolor=p["bg"])
-                )
-                page.add(ft.Stack([bg_img, inner], expand=True))
+            if scrollable:
+                page.add(ft.Column(controls, spacing=10, scroll=ft.ScrollMode.AUTO, expand=True))
             else:
-                page.add(inner)
+                page.add(ft.Column(controls, spacing=8, expand=True))
             page.update()
 
         def nav_header(title, back_fn):
             p = palette()
             return ft.Row([
                 ft.IconButton(icon=ft.Icons.ARROW_BACK, icon_color=p["text"], on_click=lambda e: back_fn()),
-                ft.Text(title, size=18, weight=ft.FontWeight.BOLD, color=p["text"], expand=True)
+                ft.Text(title, size=17, weight=ft.FontWeight.BOLD, color=p["text"], expand=True)
             ])
 
-        def wrap_page(*controls):
-            state["view"] = "sub"
-            render_screen(list(controls), scrollable=True)
+        def register_gov_entry(room_no, guest_name, nid, address, phone, check_in, job="", religion=""):
+            if not nid or len(nid.strip()) != 14:
+                return False
+            parsed = parse_egyptian_id(nid) or {}
+            b_date = parsed.get("birth_date", "")
+            gender = parsed.get("gender", "")
+            gov = parsed.get("governorate", "")
+            emp_n = state["active_emp"]["name"] if state["active_emp"] else "موظف"
 
-        # --- Section 1: Productivity ---
-        def m_prod():
-            p = palette()
-            def tile(title, ic, col_ic, fn):
-                return ft.Container(
-                    bgcolor=p["card"], border=ft.border.all(1, p["border"]), border_radius=14, padding=6,
-                    on_click=lambda e: fn(),
-                    content=ft.ListTile(leading=ft.Icon(ic, color=col_ic), title=ft.Text(title, color=p["text"], weight=ft.FontWeight.W_600), trailing=ft.Icon(ft.Icons.CHEVRON_RIGHT, color=p["sub"]))
+            exists = conn.execute(
+                "SELECT id FROM gov_logs WHERE room_no=? AND national_id=? AND check_in_date=?",
+                (room_no, nid.strip(), check_in)
+            ).fetchone()
+
+            if exists:
+                conn.execute(
+                    """UPDATE gov_logs SET guest_name=?, address=?, job=?, religion=?, phone=?, birth_date=?, gender=?, governorate=?, emp_name=?
+                       WHERE id=?""",
+                    (guest_name, address, job, religion, phone, b_date, gender, gov, emp_n, exists[0])
                 )
-            wrap_page(
-                nav_header(t("cat1"), show_home),
-                tile(t("t1"), ft.Icons.CHECK_CIRCLE, "#38BDF8", s_todo),
-                tile(t("t2"), ft.Icons.TIMER, "#F43F5E", s_pomo),
-                tile(t("t3"), ft.Icons.CALENDAR_MONTH, "#10B981", s_sched),
-                tile(t("t4"), ft.Icons.NOTIFICATIONS_ACTIVE, "#F59E0B", s_rem),
-                tile(t("t5"), ft.Icons.LOCAL_FIRE_DEPARTMENT, "#A855F7", s_habit),
-                tile(t("t6"), ft.Icons.HOURGLASS_BOTTOM, "#14B8A6", s_count),
+            else:
+                conn.execute(
+                    """INSERT INTO gov_logs (room_no, guest_name, national_id, birth_date, gender, governorate, address, job, religion, phone, check_in_date, emp_name, created_at)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (room_no, guest_name, nid.strip(), b_date, gender, gov, address, job, religion, phone, check_in, emp_n, datetime.now().strftime("%Y-%m-%d %H:%M"))
+                )
+            conn.commit()
+            return True
+
+        def open_gov_webview(guest_data: dict, back_fn):
+            p = palette()
+            portal_url = get_setting(conn, "gov_portal_url", info.get("gov_portal_url", "https://www.digital.gov.eg"))
+            url_in = ft.TextField(value=portal_url, label="رابط البوابة الحكومية", text_size=12, height=44, expand=True)
+
+            if not HAS_WEBVIEW:
+                page.launch_url(portal_url)
+                notify("تم فتح الموقع في المتصفح الخارجي (للمتصفح المدمج ثبت flet-webview)")
+                return
+
+            wv = fwv.WebView(
+                url=portal_url,
+                expand=True,
+                on_page_ended=lambda e: notify("تم تحميل الصفحة - اضغط (ملء البيانات تلقائياً)")
             )
 
-        def s_todo():
-            p = palette()
-            t_in = ft.TextField(label="المهمة / Task...", expand=True)
-            p_dd = ft.Dropdown(width=110, value="عاجل", options=[ft.dropdown.Option(x) for x in ["عاجل", "متوسط", "عادي"]])
-            col = ft.Column(spacing=6)
-            def load():
-                col.controls.clear()
-                for tid, title, prio, done in conn.execute("SELECT id, title, priority, done FROM tasks WHERE reminder_time IS NULL ORDER BY done ASC, id DESC"):
-                    c = "#EF4444" if prio=="عاجل" else ("#F59E0B" if prio=="متوسط" else "#10B981")
-                    col.controls.append(ft.Container(bgcolor=p["card"], border=ft.border.all(1, p["border"]), padding=8, border_radius=10, content=ft.Row([
-                        ft.Checkbox(value=bool(done), on_change=lambda e, i=tid: (conn.execute("UPDATE tasks SET done=? WHERE id=?", (1 if e.control.value else 0, i)), conn.commit(), load())),
-                        ft.Text(title, color=p["text"], expand=True),
-                        ft.Container(ft.Text(prio, color="white", size=11), bgcolor=c, padding=4, border_radius=6),
-                        ft.IconButton(ft.Icons.DELETE, icon_color="#EF4444", on_click=lambda e, i=tid: (conn.execute("DELETE FROM tasks WHERE id=?", (i,)), conn.commit(), load()))
-                    ])))
-                page.update()
-            def add(e):
-                if t_in.value and t_in.value.strip():
-                    conn.execute("INSERT INTO tasks (title, priority) VALUES (?,?)", (t_in.value.strip(), p_dd.value))
-                    conn.commit(); t_in.value = ""; load()
-            wrap_page(nav_header(t("t1"), m_prod), ft.Row([t_in, p_dd, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_color=p["accent"], icon_size=36, on_click=add)]), col); load()
+            def go_url(e):
+                u = url_in.value.strip()
+                if u:
+                    if not u.startswith("http"):
+                        u = "https://" + u
+                    wv.url = u
+                    wv.update()
 
-        def s_pomo():
-            p = palette()
-            st = {"sec": 1500, "run": False}
-            txt = ft.Text("25:00", size=52, weight=ft.FontWeight.BOLD, color=p["glow"])
-            async def tick():
-                while st["run"] and st["sec"] > 0:
-                    await asyncio.sleep(1)
-                    if not st["run"]: break
-                    st["sec"] -= 1; m, s = divmod(st["sec"], 60); txt.value = f"{m:02d}:{s:02d}"; page.update()
-                if st["sec"] == 0 and st["run"]: st["run"] = False; notify("Time is up! / انتهى الوقت!")
-            wrap_page(nav_header(t("t2"), lambda: (st.update({"run": False}), m_prod())), ft.Column([
-                ft.Divider(height=20, color="transparent"), txt,
-                ft.Row([ft.ElevatedButton("Start / بدء", on_click=lambda e: (st.update({"run": True}), page.run_task(tick)) if not st["run"] else None), ft.ElevatedButton("Stop / إيقاف", on_click=lambda e: st.update({"run": False}))], alignment=ft.MainAxisAlignment.CENTER),
-                ft.Row([ft.OutlinedButton("25m", on_click=lambda e: (st.update({"run": False, "sec": 1500}), setattr(txt, "value", "25:00"), page.update())), ft.OutlinedButton("5m", on_click=lambda e: (st.update({"run": False, "sec": 300}), setattr(txt, "value", "05:00"), page.update()))], alignment=ft.MainAxisAlignment.CENTER)
-            ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=16))
-
-        def s_sched():
-            p = palette()
-            d_dd = ft.Dropdown(width=125, value="السبت", options=[ft.dropdown.Option(d) for d in ["السبت","الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة"]])
-            tm = ft.TextField(label="الوقت / Time", width=115); ac = ft.TextField(label="النشاط / Activity", expand=True); col = ft.Column(spacing=6)
-            def load():
-                col.controls.clear()
-                for sid, d, tm_v, a in conn.execute("SELECT id, day, time_slot, activity FROM schedule ORDER BY id DESC"):
-                    col.controls.append(ft.Container(bgcolor=p["card"], border=ft.border.all(1, p["border"]), padding=10, border_radius=10, content=ft.Row([ft.Text(f"{d} ({tm_v})", color=p["glow"], weight=ft.FontWeight.BOLD), ft.Text(a, color=p["text"], expand=True), ft.IconButton(ft.Icons.DELETE, icon_color="#EF4444", on_click=lambda e, i=sid: (conn.execute("DELETE FROM schedule WHERE id=?", (i,)), conn.commit(), load()))])))
-                page.update()
-            def add(e):
-                if ac.value and ac.value.strip(): conn.execute("INSERT INTO schedule (day, time_slot, activity) VALUES (?,?,?)", (d_dd.value, tm.value or "", ac.value)); conn.commit(); ac.value = ""; load()
-            wrap_page(nav_header(t("t3"), m_prod), ft.Row([d_dd, tm]), ft.Row([ac, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_color=p["accent"], icon_size=36, on_click=add)]), col); load()
-
-        def s_rem():
-            p = palette()
-            rt = ft.TextField(label="الدواء/الموعد / Reminder", expand=True); rh = ft.TextField(label="الساعة / Time", width=115); col = ft.Column(spacing=6)
-            def load():
-                col.controls.clear()
-                for rid, title, h in conn.execute("SELECT id, title, reminder_time FROM tasks WHERE reminder_time IS NOT NULL ORDER BY id DESC"):
-                    col.controls.append(ft.Container(bgcolor=p["card"], border=ft.border.all(1, p["border"]), padding=10, border_radius=10, content=ft.Row([ft.Icon(ft.Icons.ALARM, color="#F59E0B"), ft.Text(f"{title} - {h}", color=p["text"], expand=True), ft.IconButton(ft.Icons.DELETE, icon_color="#EF4444", on_click=lambda e, i=rid: (conn.execute("DELETE FROM tasks WHERE id=?", (i,)), conn.commit(), load()))])))
-                page.update()
-            def add(e):
-                if rt.value and rt.value.strip(): conn.execute("INSERT INTO tasks (title, priority, reminder_time) VALUES (?,'عاجل',?)", (rt.value, rh.value or "")); conn.commit(); rt.value = ""; rh.value = ""; notify("Saved / تم الحفظ"); load()
-            wrap_page(nav_header(t("t4"), m_prod), ft.Row([rt, rh, ft.IconButton(ft.Icons.ADD_ALARM, icon_color=p["accent"], icon_size=36, on_click=add)]), col); load()
-
-        def s_habit():
-            p = palette()
-            hi = ft.TextField(label="عادة جديدة / New Habit...", expand=True); col = ft.Column(spacing=8); td = date.today().isoformat()
-            def load():
-                col.controls.clear()
-                for hid, nm, st, ld in conn.execute("SELECT id, name, streak, last_done FROM habits"):
-                    done = (ld == td)
-                    col.controls.append(ft.Container(bgcolor=p["card"], border=ft.border.all(1, p["border"]), padding=10, border_radius=12, content=ft.Row([
-                        ft.Column([ft.Text(nm, color=p["text"], weight=ft.FontWeight.BOLD), ft.Text(f"Streak: {st}", color=p["sub"], size=12)], expand=True),
-                        ft.ElevatedButton("Done" if done else "Check", disabled=done, on_click=lambda e, i=hid, s=st: (conn.execute("UPDATE habits SET streak=?, last_done=? WHERE id=?", (s+1, td, i)), conn.commit(), load())),
-                        ft.IconButton(ft.Icons.DELETE, icon_color="#EF4444", on_click=lambda e, i=hid: (conn.execute("DELETE FROM habits WHERE id=?", (i,)), conn.commit(), load()))
-                    ])))
-                page.update()
-            def add(e):
-                if hi.value and hi.value.strip(): conn.execute("INSERT INTO habits (name, streak, last_done) VALUES (?,0,'')", (hi.value.strip(),)); conn.commit(); hi.value = ""; load()
-            wrap_page(nav_header(t("t5"), m_prod), ft.Row([hi, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_color=p["accent"], icon_size=36, on_click=add)]), col); load()
-
-        def s_count():
-            p = palette()
-            et = ft.TextField(label="المناسبة / Event", expand=True); ed = ft.TextField(label="YYYY-MM-DD", width=135); col = ft.Column(spacing=8)
-            def load():
-                col.controls.clear()
-                for eid, title, d in conn.execute("SELECT id, title, target_date FROM events"):
-                    try: msg = f"{max(0, (datetime.strptime(d, '%Y-%m-%d') - datetime.now()).days + 1)} days left"
-                    except: msg = "Invalid date"
-                    col.controls.append(ft.Container(bgcolor=p["card"], border=ft.border.all(1, p["border"]), padding=10, border_radius=12, content=ft.Row([ft.Column([ft.Text(title, color=p["text"], weight=ft.FontWeight.BOLD), ft.Text(f"{msg} ({d})", color=p["glow"])], expand=True), ft.IconButton(ft.Icons.DELETE, icon_color="#EF4444", on_click=lambda e, i=eid: (conn.execute("DELETE FROM events WHERE id=?", (i,)), conn.commit(), load()))])))
-                page.update()
-            def add(e):
-                if et.value and ed.value: conn.execute("INSERT INTO events (title, target_date) VALUES (?,?)", (et.value, ed.value)); conn.commit(); et.value = ""; ed.value = ""; load()
-            wrap_page(nav_header(t("t6"), m_prod), ft.Row([et, ed, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_color=p["accent"], icon_size=36, on_click=add)]), col); load()
-
-        # --- Section 2: Finance ---
-        def m_fin():
-            p = palette()
-            def tile(title, ic, col_ic, fn):
-                return ft.Container(
-                    bgcolor=p["card"], border=ft.border.all(1, p["border"]), border_radius=14, padding=6,
-                    on_click=lambda e: fn(),
-                    content=ft.ListTile(leading=ft.Icon(ic, color=col_ic), title=ft.Text(title, color=p["text"], weight=ft.FontWeight.W_600), trailing=ft.Icon(ft.Icons.CHEVRON_RIGHT, color=p["sub"]))
-                )
-            wrap_page(
-                nav_header(t("cat2"), show_home),
-                tile(t("t7"), ft.Icons.RECEIPT_LONG, "#10B981", s_exp),
-                tile(t("t8"), ft.Icons.SAVINGS, "#38BDF8", s_sav),
-                tile(t("t9"), ft.Icons.HANDSHAKE, "#F43F5E", s_debt),
-                tile(t("t10"), ft.Icons.CALCULATE, "#A855F7", s_zak),
-            )
-
-        def calc_net_balance():
-            inc = out = 0.0
-            for tp, a in conn.execute("SELECT type, amount FROM expenses"):
-                if tp == "دخل":
-                    inc += a
-                else:
-                    out += a
-            return inc - out
-
-        def s_exp():
-            p = palette()
-            tp = ft.Dropdown(width=110, value="مصروف", options=[ft.dropdown.Option("مصروف"), ft.dropdown.Option("دخل")])
-            am = ft.TextField(label="المبلغ / Amount", width=115, keyboard_type=ft.KeyboardType.NUMBER)
-            nt = ft.TextField(label="الوصف / Note", expand=True)
-            bal = ft.Text("", size=20, weight=ft.FontWeight.BOLD, color=p["glow"])
-            col = ft.Column(spacing=6)
-            def load():
-                col.controls.clear()
-                for eid, tp_v, a, n in conn.execute("SELECT id, type, amount, note FROM expenses ORDER BY id DESC"):
-                    is_in = (tp_v == "دخل")
-                    col.controls.append(ft.Container(bgcolor=p["card"], border=ft.border.all(1, p["border"]), padding=10, border_radius=10, content=ft.Row([
-                        ft.Icon(ft.Icons.ARROW_DOWNWARD if is_in else ft.Icons.ARROW_UPWARD, color="#10B981" if is_in else "#EF4444"),
-                        ft.Text(f"{a:.2f}", color="#10B981" if is_in else "#EF4444", weight=ft.FontWeight.BOLD),
-                        ft.Text(n, color=p["text"], expand=True),
-                        ft.IconButton(ft.Icons.DELETE, icon_color="#EF4444", on_click=lambda e, i=eid: (conn.execute("DELETE FROM expenses WHERE id=?", (i,)), conn.commit(), load()))
-                    ])))
-                bal.value = f"{t('balance')}: {calc_net_balance():,.2f}"; page.update()
-            def add(e):
-                try: val = float(am.value)
-                except: notify("Invalid number"); return
-                conn.execute("INSERT INTO expenses (type, category, amount, note) VALUES (?,?,?,?)", (tp.value, "عام", val, nt.value or ""))
-                conn.commit(); am.value = ""; nt.value = ""; load()
-            wrap_page(nav_header(t("t7"), m_fin), bal, ft.Row([tp, am]), ft.Row([nt, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_color=p["accent"], icon_size=36, on_click=add)]), col); load()
-
-        def s_sav():
-            p = palette()
-            g = ft.TextField(label="الهدف / Goal Amount", keyboard_type=ft.KeyboardType.NUMBER)
-            m = ft.TextField(label="الادخار الشهري / Monthly Saving", keyboard_type=ft.KeyboardType.NUMBER)
-            res = ft.Text("", size=16, weight=ft.FontWeight.BOLD, color=p["glow"])
-            def calc(e):
+            def run_autofill(e):
+                js_code = build_autofill_js(guest_data)
                 try:
-                    gv, mv = float(g.value), float(m.value)
-                    res.value = f"{gv/mv:.1f} months / شهر" if mv > 0 else "Must be > 0"
-                except: res.value = "Invalid input"
-                page.update()
-            wrap_page(nav_header(t("t8"), m_fin), g, m, ft.ElevatedButton("Calculate / احسب", on_click=calc), res)
+                    wv.run_javascript(js_code)
+                    notify("تم إرسال أمر تعبئة البيانات للحقول الظاهرة!")
+                except Exception as ex:
+                    notify(f"تعذر الحقن التلقائي: {ex}")
 
-        def s_debt():
-            p = palette()
-            ps = ft.TextField(label="الاسم / Person", expand=True)
-            kd = ft.Dropdown(width=100, value="لي", options=[ft.dropdown.Option("لي"), ft.dropdown.Option("عليّ")])
-            am = ft.TextField(label="المبلغ / Amount", width=110, keyboard_type=ft.KeyboardType.NUMBER)
-            col = ft.Column(spacing=6)
-            def load():
-                col.controls.clear()
-                for did, person, k, a in conn.execute("SELECT id, person, kind, amount FROM debts ORDER BY id DESC"):
-                    col.controls.append(ft.Container(bgcolor=p["card"], border=ft.border.all(1, p["border"]), padding=10, border_radius=10, content=ft.Row([ft.Text(f"{person} ({k}): {a:.2f}", color=p["text"], expand=True), ft.IconButton(ft.Icons.DELETE, icon_color="#EF4444", on_click=lambda e, i=did: (conn.execute("DELETE FROM debts WHERE id=?", (i,)), conn.commit(), load()))])))
-                page.update()
-            def add(e):
-                try: val = float(am.value)
-                except: return
-                if ps.value: conn.execute("INSERT INTO debts (person, kind, amount, due_date) VALUES (?,?,?,'')", (ps.value, kd.value, val)); conn.commit(); ps.value = ""; am.value = ""; load()
-            wrap_page(nav_header(t("t9"), m_fin), ft.Row([ps, kd]), ft.Row([am, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_color=p["accent"], icon_size=36, on_click=add)]), col); load()
-
-        def s_zak():
-            p = palette()
-            amt = ft.TextField(label="إجمالي المدخرات / Total Savings", keyboard_type=ft.KeyboardType.NUMBER)
-            res = ft.Text("", size=16, weight=ft.FontWeight.BOLD, color=p["glow"])
-            def calc(e):
-                try:
-                    v = float(amt.value)
-                    res.value = f"Zakat (2.5%): {v * 0.025:,.2f}"
-                except: res.value = "Invalid number"
-                page.update()
-            wrap_page(nav_header(t("t10"), m_fin), amt, ft.ElevatedButton("Calculate / احسب", on_click=calc), res)
-
-        # --- Section 3: Health ---
-        def m_health():
-            p = palette()
-            def tile(title, ic, col_ic, fn):
-                return ft.Container(
-                    bgcolor=p["card"], border=ft.border.all(1, p["border"]), border_radius=14, padding=6,
-                    on_click=lambda e: fn(),
-                    content=ft.ListTile(leading=ft.Icon(ic, color=col_ic), title=ft.Text(title, color=p["text"], weight=ft.FontWeight.W_600), trailing=ft.Icon(ft.Icons.CHEVRON_RIGHT, color=p["sub"]))
-                )
-            wrap_page(
-                nav_header(t("cat3"), show_home),
-                tile(t("t11"), ft.Icons.WATER_DROP, "#38BDF8", s_water),
-                tile(t("t12"), ft.Icons.MONITOR_WEIGHT, "#10B981", s_bmi),
-                tile(t("t13"), ft.Icons.FINGERPRINT, "#A855F7", s_tasbih),
-                tile(t("t14"), ft.Icons.BOOK, "#F43F5E", s_journal),
-            )
-
-        def s_water():
-            p = palette()
-            st = {"c": 0}
-            txt = ft.Text("0 / 8 Cups", size=32, weight=ft.FontWeight.BOLD, color=p["glow"])
-            def upd(d): st["c"] = max(0, st["c"] + d); txt.value = f"{st['c']} / 8 Cups"; page.update()
-            wrap_page(nav_header(t("t11"), m_health), ft.Column([ft.Divider(height=20, color="transparent"), txt, ft.Row([ft.ElevatedButton("+1 Cup", on_click=lambda e: upd(1)), ft.OutlinedButton("-1 Cup", on_click=lambda e: upd(-1))], alignment=ft.MainAxisAlignment.CENTER)], horizontal_alignment=ft.CrossAxisAlignment.CENTER))
-
-        def s_bmi():
-            p = palette()
-            w = ft.TextField(label="الوزن / Weight (kg)", keyboard_type=ft.KeyboardType.NUMBER)
-            h = ft.TextField(label="الطول / Height (cm)", keyboard_type=ft.KeyboardType.NUMBER)
-            res = ft.Text("", size=16, weight=ft.FontWeight.BOLD, color=p["glow"])
-            def calc(e):
-                try:
-                    wv, hv = float(w.value), float(h.value) / 100
-                    bmi = wv / (hv * hv)
-                    cat = "Underweight / نحافة" if bmi < 18.5 else ("Normal / مثالي" if bmi < 25 else ("Overweight / زائد" if bmi < 30 else "Obese / سمنة"))
-                    res.value = f"BMI: {bmi:.1f} ({cat})"
-                except: res.value = "Invalid input"
-                page.update()
-            wrap_page(nav_header(t("t12"), m_health), w, h, ft.ElevatedButton("Calculate / احسب", on_click=calc), res)
-
-        def s_tasbih():
-            p = palette()
-            st = {"n": 0}
-            btn = ft.ElevatedButton("0", width=165, height=165, on_click=lambda e: (st.update({"n": st["n"]+1}), setattr(btn, "text", str(st["n"])), page.update()))
-            wrap_page(nav_header(t("t13"), m_health), ft.Column([ft.Divider(height=20, color="transparent"), btn, ft.TextButton("Reset / تصفير", on_click=lambda e: (st.update({"n": 0}), setattr(btn, "text", "0"), page.update()))], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=20))
-
-        def s_journal():
-            p = palette()
-            md = ft.Dropdown(width=130, value="سعيد", options=[ft.dropdown.Option(x) for x in ["سعيد","هادئ","متعب","قلق"]])
-            nt = ft.TextField(label="اكتب خاطرة / Write note...", multiline=True, expand=True)
-            col = ft.Column(spacing=6)
-            def load():
-                col.controls.clear()
-                for jid, d, m, n in conn.execute("SELECT id, entry_date, mood, note FROM journal ORDER BY id DESC"):
-                    col.controls.append(ft.Container(bgcolor=p["card"], border=ft.border.all(1, p["border"]), padding=10, border_radius=10, content=ft.Row([ft.Column([ft.Text(f"{d} - {m}", color=p["glow"], weight=ft.FontWeight.BOLD), ft.Text(n, color=p["text"])], expand=True), ft.IconButton(ft.Icons.DELETE, icon_color="#EF4444", on_click=lambda e, i=jid: (conn.execute("DELETE FROM journal WHERE id=?", (i,)), conn.commit(), load()))])))
-                page.update()
-            def add(e):
-                if nt.value: conn.execute("INSERT INTO journal (entry_date, mood, note) VALUES (?,?,?)", (date.today().isoformat(), md.value, nt.value)); conn.commit(); nt.value = ""; load()
-            wrap_page(nav_header(t("t14"), m_health), md, ft.Row([nt, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_color=p["accent"], icon_size=36, on_click=add)]), col); load()
-
-        # --- Section 4: Quick Tools & Docs ---
-        def m_tools():
-            p = palette()
-            def tile(title, ic, col_ic, fn):
-                return ft.Container(
-                    bgcolor=p["card"], border=ft.border.all(1, p["border"]), border_radius=14, padding=6,
-                    on_click=lambda e: fn(),
-                    content=ft.ListTile(leading=ft.Icon(ic, color=col_ic), title=ft.Text(title, color=p["text"], weight=ft.FontWeight.W_600), trailing=ft.Icon(ft.Icons.CHEVRON_RIGHT, color=p["sub"]))
-                )
-            wrap_page(
-                nav_header(t("cat4"), show_home),
-                tile(t("t15"), ft.Icons.NOTE_ALT, "#F59E0B", s_notes),
-                tile(t("t16"), ft.Icons.SHOPPING_CART, "#10B981", s_shop),
-                tile(t("t17"), ft.Icons.PASSWORD, "#A855F7", s_pass),
-                tile(t("t18"), ft.Icons.CAKE, "#F43F5E", s_age),
-                tile(t("t19"), ft.Icons.SWAP_HORIZ, "#38BDF8", s_unit),
-                tile(t("t20"), ft.Icons.DESCRIPTION, "#00B0FF", s_docs),
-            )
-
-        def s_notes():
-            p = palette()
-            ti = ft.TextField(label="العنوان / Title"); ct = ft.TextField(label="المحتوى / Content", multiline=True); col = ft.Column(spacing=6)
-            def load():
-                col.controls.clear()
-                for nid, title, c in conn.execute("SELECT id, title, content FROM notes ORDER BY id DESC"):
-                    col.controls.append(ft.Container(bgcolor=p["card"], border=ft.border.all(1, p["border"]), padding=10, border_radius=10, content=ft.Row([ft.Column([ft.Text(title, color=p["glow"], weight=ft.FontWeight.BOLD), ft.Text(c, color=p["text"])], expand=True), ft.IconButton(ft.Icons.DELETE, icon_color="#EF4444", on_click=lambda e, i=nid: (conn.execute("DELETE FROM notes WHERE id=?", (i,)), conn.commit(), load()))])))
-                page.update()
-            def add(e):
-                if ti.value or ct.value: conn.execute("INSERT INTO notes (title, content) VALUES (?,?)", (ti.value or "Note", ct.value or "")); conn.commit(); ti.value = ""; ct.value = ""; load()
-            wrap_page(nav_header(t("t15"), m_tools), ti, ct, ft.ElevatedButton("Save / حفظ", on_click=add), col); load()
-
-        def s_shop():
-            p = palette()
-            it = ft.TextField(label="الغرض / Item...", expand=True); col = ft.Column(spacing=6)
-            def load():
-                col.controls.clear()
-                for sid, item, b in conn.execute("SELECT id, item, bought FROM shopping ORDER BY bought ASC, id DESC"):
-                    col.controls.append(ft.Container(bgcolor=p["card"], border=ft.border.all(1, p["border"]), padding=6, border_radius=10, content=ft.Row([ft.Checkbox(label=item, value=bool(b), expand=True, on_change=lambda e, i=sid: (conn.execute("UPDATE shopping SET bought=? WHERE id=?", (1 if e.control.value else 0, i)), conn.commit(), load())), ft.IconButton(ft.Icons.DELETE, icon_color="#EF4444", on_click=lambda e, i=sid: (conn.execute("DELETE FROM shopping WHERE id=?", (i,)), conn.commit(), load()))])))
-                page.update()
-            def add(e):
-                if it.value: conn.execute("INSERT INTO shopping (item, price, bought) VALUES (?,0,0)", (it.value,)); conn.commit(); it.value = ""; load()
-            wrap_page(nav_header(t("t16"), m_tools), ft.Row([it, ft.IconButton(ft.Icons.ADD_CIRCLE, icon_color=p["accent"], icon_size=36, on_click=add)]), col); load()
-
-        def s_pass():
-            p = palette()
-            st = ft.TextField(label="الموقع / Site"); us = ft.TextField(label="المستخدم / User"); pw = ft.TextField(label="كلمة المرور / Password", expand=True); col = ft.Column(spacing=6)
-            def gen(e): pw.value = "".join(random.choices(string.ascii_letters + string.digits + "!@#$", k=12)); page.update()
-            def load():
-                col.controls.clear()
-                for pid, s, u, p_val in conn.execute("SELECT id, site, username, pass_val FROM passwords ORDER BY id DESC"):
-                    col.controls.append(ft.Container(bgcolor=p["card"], border=ft.border.all(1, p["border"]), padding=10, border_radius=10, content=ft.Row([ft.Column([ft.Text(f"{s} ({u})", color=p["glow"], weight=ft.FontWeight.BOLD), ft.Text(p_val, color=p["text"], selectable=True)], expand=True), ft.IconButton(ft.Icons.DELETE, icon_color="#EF4444", on_click=lambda e, i=pid: (conn.execute("DELETE FROM passwords WHERE id=?", (i,)), conn.commit(), load()))])))
-                page.update()
-            def add(e):
-                if st.value and pw.value: conn.execute("INSERT INTO passwords (site, username, pass_val) VALUES (?,?,?)", (st.value, us.value or "", pw.value)); conn.commit(); st.value = us.value = pw.value = ""; load()
-            wrap_page(nav_header(t("t17"), m_tools), st, us, ft.Row([pw, ft.OutlinedButton("Generate", on_click=gen)]), ft.ElevatedButton("Save / حفظ", on_click=add), col); load()
-
-        def s_age():
-            p = palette()
-            bd = ft.TextField(label="تاريخ الميلاد / Birthdate (YYYY-MM-DD)"); res = ft.Text("", size=16, weight=ft.FontWeight.BOLD, color=p["glow"])
-            def calc(e):
-                try:
-                    b = datetime.strptime(bd.value.strip(), "%Y-%m-%d").date()
-                    days = (date.today() - b).days
-                    res.value = f"{days // 365} Years, {(days % 365) // 30} Months ({days} Days)"
-                except: res.value = "Format: 1995-05-20"
-                page.update()
-            wrap_page(nav_header(t("t18"), m_tools), bd, ft.ElevatedButton("Calculate / احسب", on_click=calc), res)
-
-        def s_unit():
-            p = palette()
-            v = ft.TextField(label="القيمة / Value", keyboard_type=ft.KeyboardType.NUMBER)
-            tp = ft.Dropdown(value="cm -> inch", options=[ft.dropdown.Option(x) for x in ["cm -> inch", "inch -> cm", "kg -> lb", "lb -> kg"]])
-            res = ft.Text("", size=16, weight=ft.FontWeight.BOLD, color=p["glow"])
-            def conv(e):
-                try:
-                    x = float(v.value)
-                    r = x/2.54 if tp.value=="cm -> inch" else (x*2.54 if tp.value=="inch -> cm" else (x*2.20462 if tp.value=="kg -> lb" else x/2.20462))
-                    res.value = f"Result: {r:.2f}"
-                except: res.value = "Invalid number"
-                page.update()
-            wrap_page(nav_header(t("t19"), m_tools), v, tp, ft.ElevatedButton("Convert / تحويل", on_click=conv), res)
-
-        def s_docs():
-            p = palette()
-            out_txt = ft.TextField(label="محتوى الملف / Extracted Text", multiline=True, min_lines=10, max_lines=16, read_only=True)
-            status = ft.Text("", color=p["sub"], size=12)
-            def on_doc(e: ft.FilePickerResultEvent):
-                if e.files and len(e.files) > 0:
-                    fp = getattr(e.files[0], "path", None)
-                    if fp and os.path.exists(fp):
-                        status.value = os.path.basename(fp)
-                        try:
-                            if fp.lower().endswith(".docx"):
-                                import zipfile, xml.etree.ElementTree as ET
-                                with zipfile.ZipFile(fp) as z:
-                                    xml_content = z.read("word/document.xml")
-                                tree = ET.fromstring(xml_content)
-                                paragraphs = ["".join(elem.itertext()) for elem in tree.iter() if elem.tag.endswith("}p")]
-                                out_txt.value = chr(10).join(paragraphs) or "Empty document"
-                            else:
-                                with open(fp, "rb") as f:
-                                    raw = f.read().decode("latin-1", errors="ignore")
-                                import re
-                                chunks = re.findall(r"\(([^()]{3,})\)", raw)
-                                out_txt.value = " ".join(chunks)[:4000] if chunks else "PDF loaded. Use external viewer for scanned PDFs."
-                        except Exception as ex:
-                            out_txt.value = f"Error reading file: {ex}"
-                        page.update()
-            doc_picker = ft.FilePicker(on_result=on_doc)
-            def open_doc(e):
-                if doc_picker not in page.overlay:
-                    page.overlay.append(doc_picker)
-                    page.update()
-                doc_picker.pick_files(allowed_extensions=["pdf", "docx", "txt"])
-            wrap_page(
-                nav_header(t("t20"), m_tools),
-                ft.ElevatedButton("Select PDF / Word / Text", icon=ft.Icons.UPLOAD_FILE, on_click=open_doc),
-                status, out_txt
-            )
-
-        # --- Home Screen ---
-        def show_home():
-            state["view"] = "home"
-            p = palette()
-            net_bal = calc_net_balance()
-
-            top_bar = ft.Row([
-                ft.Container(
-                    content=ft.Image(src="icon.png", width=48, height=48, fit=ft.ImageFit.COVER, error_content=ft.Icon(ft.Icons.PERSON, color=p["glow"])),
-                    border_radius=24,
-                    border=ft.border.all(2, p["glow"])
-                ),
-                ft.Column([
-                    ft.Text(f"{t('welcome')} {info.get('client_name', 'Client')}", size=16, weight=ft.FontWeight.BOLD, color=p["text"]),
-                    ft.Text(t("subtitle"), size=11, color=p["sub"])
-                ], spacing=1, expand=True),
-                ft.OutlinedButton(t("lang_btn"), on_click=toggle_lang, height=34),
-                ft.IconButton(ft.Icons.PALETTE, icon_color=p["glow"], tooltip=t("theme_btn"), on_click=cycle_theme),
-            ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
-
-            glow_ring = ft.Container(
-                width=200, height=200,
-                border_radius=100,
-                alignment=ft.alignment.center,
-                bgcolor=p["card"],
-                border=ft.border.all(3, p["glow"]),
-                content=ft.Column([
-                    ft.Text(f"{net_bal:,.0f}", size=32, weight=ft.FontWeight.BOLD, color=p["text"]),
-                    ft.Text(t("balance"), size=12, color=p["sub"]),
-                ], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=2)
-            )
-
-            bg_controls = ft.Row([
-                ft.ElevatedButton(
-                    t("bg_btn"),
-                    icon=ft.Icons.IMAGE,
-                    bgcolor=p["card"],
-                    color=p["text"],
-                    on_click=open_bg_picker
-                ),
-                ft.OutlinedButton(
-                    t("bg_clear"),
-                    icon=ft.Icons.HIDE_IMAGE,
-                    on_click=clear_bg,
-                    visible=bool(state["bg"])
-                )
-            ], alignment=ft.MainAxisAlignment.CENTER, spacing=10)
-
-            def glass_card(title, sub, ic, accent_c, fn):
-                return ft.Container(
-                    bgcolor=p["card"],
-                    border=ft.border.all(1.2, p["border"]),
-                    border_radius=18,
-                    padding=16,
-                    on_click=lambda e: fn(),
-                    content=ft.Row([
-                        ft.Container(
-                            width=48, height=48, border_radius=14,
-                            bgcolor=ft.Colors.with_opacity(0.18, accent_c),
-                            border=ft.border.all(1, accent_c),
-                            alignment=ft.alignment.center,
-                            content=ft.Icon(ic, size=26, color=accent_c)
-                        ),
-                        ft.Column([
-                            ft.Text(title, size=15, weight=ft.FontWeight.BOLD, color=p["text"]),
-                            ft.Text(sub, size=11, color=p["sub"], max_lines=2)
-                        ], spacing=3, expand=True),
-                        ft.Icon(ft.Icons.ARROW_FORWARD_IOS, size=15, color=p["sub"])
-                    ], spacing=12)
-                )
+            quick_copy_bar = ft.Row([
+                ft.OutlinedButton("نسخ الرقم القومي", on_click=lambda e: copy_text("الرقم القومي", guest_data.get("nid", ""))),
+                ft.OutlinedButton("نسخ الاسم", on_click=lambda e: copy_text("الاسم", guest_data.get("name", ""))),
+                ft.OutlinedButton("نسخ العنوان", on_click=lambda e: copy_text("العنوان", guest_data.get("address", ""))),
+                ft.OutlinedButton("نسخ المهنة", on_click=lambda e: copy_text("المهنة", guest_data.get("job", ""))),
+            ], scroll=ft.ScrollMode.AUTO)
 
             render_screen([
-                top_bar,
-                ft.Container(content=glow_ring, alignment=ft.alignment.center, padding=ft.padding.symmetric(vertical=6)),
-                bg_controls,
-                glass_card(t("cat1"), t("cat1_sub"), ft.Icons.ACCESS_TIME_FILLED, "#38BDF8", m_prod),
-                glass_card(t("cat2"), t("cat2_sub"), ft.Icons.ACCOUNT_BALANCE_WALLET, "#10B981", m_fin),
-                glass_card(t("cat3"), t("cat3_sub"), ft.Icons.FAVORITE, "#F43F5E", m_health),
-                glass_card(t("cat4"), t("cat4_sub"), ft.Icons.DASHBOARD_CUSTOMIZE, "#A855F7", m_tools),
+                nav_header(f"البوابة الحكومية - غرفة {guest_data.get('room_no', '')}", back_fn),
                 ft.Row([
-                    ft.TextButton(t("change_pw"), icon=ft.Icons.KEY, on_click=lambda e: show_setup(True))
-                ], alignment=ft.MainAxisAlignment.CENTER)
-            ], scrollable=True)
-
-        # --- Android 8 Safe Auth Screen (No Stack/Shadow blocking touch) ---
-        def fullscreen_auth(controls):
-            p = palette()
-            page.clean()
-            page.padding = 16
-            page.bgcolor = p["bg"]
-
-            top_row = ft.Row([
-                ft.OutlinedButton(t("lang_btn"), on_click=toggle_lang)
-            ], alignment=ft.MainAxisAlignment.END)
-
-            avatar = ft.Container(
-                content=ft.Image(
-                    src="icon.png",
-                    width=110,
-                    height=110,
-                    fit=ft.ImageFit.COVER,
-                    error_content=ft.Icon(ft.Icons.LOCK_PERSON, size=60, color=p["glow"])
+                    url_in,
+                    ft.IconButton(ft.Icons.ARROW_FORWARD, tooltip="ذهاب", on_click=go_url),
+                    ft.IconButton(ft.Icons.OPEN_IN_NEW, tooltip="فتح خارجي", on_click=lambda e: page.launch_url(url_in.value.strip()))
+                ], spacing=4),
+                ft.ElevatedButton(
+                    "ملء البيانات في الصفحة تلقائياً (Auto-Fill)",
+                    icon=ft.Icons.AUTO_FIX_HIGH,
+                    bgcolor="#10B981",
+                    color="white",
+                    height=44,
+                    on_click=run_autofill
                 ),
-                width=114,
-                height=114,
-                border_radius=57,
-                border=ft.border.all(2.5, p["glow"]),
-                alignment=ft.alignment.center
-            )
+                quick_copy_bar,
+                ft.Container(content=wv, expand=True, border=ft.border.all(1, p["border"]), border_radius=10)
+            ], scrollable=False)
 
-            card = ft.Container(
-                content=ft.Column(
-                    [avatar] + controls,
-                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                    spacing=14,
-                    tight=True
-                ),
-                bgcolor=p["card"],
-                border=ft.border.all(1.5, p["glow"]),
-                padding=24,
-                border_radius=22
-            )
-
-            page.add(
-                ft.Column(
-                    [
-                        top_row,
-                        ft.Divider(height=15, color="transparent"),
-                        card
-                    ],
-                    scroll=ft.ScrollMode.AUTO,
-                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                    expand=True
-                )
-            )
-            page.update()
-
-        def show_setup(reset=False):
-            state["view"] = "setup"
+        def show_login():
             p = palette()
-            p1 = ft.TextField(label=t("new_pw"), password=True, can_reveal_password=True, text_align=ft.TextAlign.CENTER)
-            p2 = ft.TextField(label=t("conf_pw"), password=True, can_reveal_password=True, text_align=ft.TextAlign.CENTER)
+            emps = conn.execute("SELECT id, name, pin_hash, photo_path FROM employees ORDER BY id ASC").fetchall()
+            selected = {"emp": emps[0]}
+            pin_in = ft.TextField(label="الرقم السري (PIN)", password=True, can_reveal_password=True,
+                                  keyboard_type=ft.KeyboardType.NUMBER, text_align=ft.TextAlign.CENTER, width=220)
             err = ft.Text("", color="#EF4444")
-            def save(e):
-                if not p1.value or len(p1.value) < 4:
-                    err.value = t("pw_short"); page.update(); return
-                if p1.value != p2.value:
-                    err.value = t("pw_mismatch"); page.update(); return
-                conn.execute("INSERT OR REPLACE INTO security (id, password_hash) VALUES (1, ?)", (hash_pw(p1.value),))
-                conn.commit()
-                show_home()
-            fullscreen_auth([
-                ft.Text(t("setup_title") if reset else f"{t('welcome')} {info.get('client_name', '')}", size=20, weight=ft.FontWeight.BOLD, color=p["text"], text_align=ft.TextAlign.CENTER),
-                p1, p2, err,
-                ft.ElevatedButton(t("save_enter"), bgcolor=p["accent"], color="white", on_click=save, width=220, height=46)
-            ])
+            cards_row = ft.Row(alignment=ft.MainAxisAlignment.CENTER, spacing=16)
 
-        def show_login(saved_h):
-            state["view"] = "login"
-            p = palette()
-            pw = ft.TextField(label=t("pw_label"), password=True, can_reveal_password=True, text_align=ft.TextAlign.CENTER)
-            err = ft.Text("", color="#EF4444")
-            def login(e):
-                if pw.value and hash_pw(pw.value) == saved_h:
+            def build_emp_cards():
+                cards_row.controls.clear()
+                for emp in emps:
+                    eid, ename, epin, ephoto = emp
+                    is_sel = (selected["emp"][0] == eid)
+                    avatar = ft.Image(src=ephoto, width=72, height=72, fit=ft.ImageFit.COVER,
+                                      error_content=ft.Icon(ft.Icons.PERSON, size=42, color=p["glow"])) if (ephoto and os.path.exists(ephoto)) else ft.Icon(ft.Icons.PERSON, size=42, color=p["glow"])
+                    cards_row.controls.append(
+                        ft.Container(
+                            width=135, padding=12, border_radius=16,
+                            bgcolor=p["card"],
+                            border=ft.border.all(2.5 if is_sel else 1, p["glow"] if is_sel else p["border"]),
+                            on_click=lambda e, em=emp: (selected.update({"emp": em}), build_emp_cards(), page.update()),
+                            content=ft.Column([
+                                ft.Container(content=avatar, width=74, height=74, border_radius=37, alignment=ft.alignment.center,
+                                             border=ft.border.all(2, p["glow"] if is_sel else p["border"])),
+                                ft.Text(ename, size=14, weight=ft.FontWeight.BOLD, color=p["text"], text_align=ft.TextAlign.CENTER)
+                            ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8)
+                        )
+                    )
+
+            build_emp_cards()
+
+            def do_login(e):
+                emp = selected["emp"]
+                if pin_in.value and hash_pw(pin_in.value.strip()) == emp[2]:
+                    state["active_emp"] = {"id": emp[0], "name": emp[1], "photo": emp[3]}
                     show_home()
                 else:
-                    err.value = t("pw_wrong"); page.update()
-            fullscreen_auth([
-                ft.Text(info.get("app_title", "المساعد الشخصي"), size=22, weight=ft.FontWeight.BOLD, color=p["text"], text_align=ft.TextAlign.CENTER),
-                pw, err,
-                ft.ElevatedButton(t("unlock_btn"), bgcolor=p["accent"], color="white", on_click=login, width=220, height=46)
+                    err.value = "الرقم السري غير صحيح (الافتراضي: 1111 أو 2222)"
+                    page.update()
+
+            hotel_title = get_setting(conn, "hotel_name", info.get("hotel_name", "فندق الواحة الصغير"))
+            render_screen([
+                ft.Divider(height=15, color="transparent"),
+                ft.Text(hotel_title, size=22, weight=ft.FontWeight.BOLD, color=p["text"], text_align=ft.TextAlign.CENTER),
+                ft.Text("اختر الموظف لتسجيل بدء الوردية", size=13, color=p["sub"], text_align=ft.TextAlign.CENTER),
+                cards_row,
+                ft.Container(content=pin_in, alignment=ft.alignment.center),
+                ft.Container(content=err, alignment=ft.alignment.center),
+                ft.Container(
+                    content=ft.ElevatedButton("دخول الوردية", bgcolor=p["accent"], color="white", width=220, height=46, on_click=do_login),
+                    alignment=ft.alignment.center
+                )
             ])
 
-        row = conn.execute("SELECT password_hash FROM security WHERE id=1").fetchone()
-        if row and row[0]:
-            show_login(row[0])
-        else:
-            show_setup()
+        def open_room(room_no):
+            p = palette()
+            row = conn.execute(
+                """SELECT room_no, room_type, status, guest_name, national_id, phone, address, job, religion,
+                          id_photo_path, id_back_path, check_in_date, due_date, rate, paid, notes
+                   FROM rooms WHERE room_no=?""",
+                (room_no,)
+            ).fetchone()
+            (_, rtype, status, gname, nid, phone, addr, job, religion,
+             id_photo, id_back, cin, due, rate, paid, notes) = row
+
+            st_dd = ft.Dropdown(
+                label="حالة الغرفة", value=status,
+                options=[
+                    ft.dropdown.Option("vacant", "شاغرة وجاهزة (أخضر)"),
+                    ft.dropdown.Option("occupied", "مشغولة بنزيل (أحمر/أزرق)"),
+                    ft.dropdown.Option("cleaning", "تحتاج تنظيف / صيانة (أصفر)")
+                ]
+            )
+            name_in = ft.TextField(label="اسم النزيل / المقيم", value=gname)
+            nid_in = ft.TextField(label="الرقم القومي (14 رقم)", value=nid, keyboard_type=ft.KeyboardType.NUMBER)
+            phone_in = ft.TextField(label="رقم الهاتف", value=phone, keyboard_type=ft.KeyboardType.PHONE)
+            addr_in = ft.TextField(label="العنوان (من وجه البطاقة)", value=addr)
+            job_in = ft.TextField(label="المهنة (من ظهر البطاقة)", value=job)
+            rel_in = ft.TextField(label="الديانة (من ظهر البطاقة)", value=religion)
+            rate_in = ft.TextField(label="سعر الليلة / الإيجار الشهري", value=str(rate), keyboard_type=ft.KeyboardType.NUMBER)
+            paid_in = ft.TextField(label="المبلغ المدفوع حالياً", value=str(paid), keyboard_type=ft.KeyboardType.NUMBER)
+            due_in = ft.TextField(label="تاريخ الاستحقاق / المغادرة (YYYY-MM-DD)", value=due or (date.today() + timedelta(days=1)).isoformat())
+            notes_in = ft.TextField(label="ملاحظات الغرفة / الصيانة", value=notes, multiline=True)
+            id_info_txt = ft.Text("", color=p["glow"], size=12)
+            gov_badge = ft.Text("", color="#10B981", size=12, weight=ft.FontWeight.BOLD)
+            photo_state = {"front": id_photo, "back": id_back, "side": "front"}
+
+            def update_id_analysis(e=None):
+                parsed = parse_egyptian_id(nid_in.value)
+                if parsed:
+                    id_info_txt.value = f"بيانات البطاقة: {parsed['gender']} | مواليد {parsed['birth_date']} | محافظة {parsed['governorate']}"
+                else:
+                    id_info_txt.value = ""
+                page.update()
+
+            nid_in.on_change = update_id_analysis
+            if nid:
+                update_id_analysis()
+
+            def on_id_picked(e: ft.FilePickerResultEvent):
+                if e.files and len(e.files) > 0:
+                    src = getattr(e.files[0], "path", None)
+                    if src and os.path.exists(src):
+                        ext = os.path.splitext(src)[1] or ".jpg"
+                        side = photo_state["side"]
+                        dest = os.path.join(get_storage_dir(), f"id_{side}_r{room_no}_{int(datetime.now().timestamp())}{ext}")
+                        shutil.copyfile(src, dest)
+                        api_key = get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "helloworld"))
+
+                        if side == "front":
+                            photo_state["front"] = dest
+                            notify("جاري قراءة وجه البطاقة وتسجيل البيانات الحكومية...")
+                            ocr_res = extract_id_from_image(dest, api_key)
+                            if ocr_res.get("name") and not name_in.value.strip():
+                                name_in.value = ocr_res["name"]
+                            if ocr_res.get("address") and not addr_in.value.strip():
+                                addr_in.value = ocr_res["address"]
+
+                            if ocr_res.get("nid"):
+                                nid_in.value = ocr_res["nid"]
+                                update_id_analysis()
+                                st_dd.value = "occupied"
+                                today_str = cin if cin else date.today().isoformat()
+                                conn.execute(
+                                    """UPDATE rooms SET status='occupied', guest_name=?, national_id=?, address=?, id_photo_path=?, check_in_date=?
+                                       WHERE room_no=?""",
+                                    (name_in.value or f"نزيل غرفة {room_no}", nid_in.value, addr_in.value or "", dest, today_str, room_no)
+                                )
+                                conn.commit()
+                                if register_gov_entry(room_no, name_in.value or f"نزيل غرفة {room_no}", nid_in.value, addr_in.value or "", phone_in.value or "", today_str, job_in.value or "", rel_in.value or ""):
+                                    gov_badge.value = "✓ تم تسجيل وجه البطاقة في السجل الحكومي تلقائياً!"
+                                    notify("تم تسجيل البيانات الحكومية تلقائياً!")
+                            else:
+                                notify("تم حفظ وجه البطاقة. يرجى التأكد من الرقم القومي.")
+                        else:
+                            photo_state["back"] = dest
+                            notify("جاري قراءة ظهر البطاقة (المهنة والديانة)...")
+                            back_res = extract_id_back_from_image(dest, api_key)
+                            if back_res.get("job") and not job_in.value.strip():
+                                job_in.value = back_res["job"]
+                            if back_res.get("religion") and not rel_in.value.strip():
+                                rel_in.value = back_res["religion"]
+                            conn.execute(
+                                "UPDATE rooms SET job=?, religion=?, id_back_path=? WHERE room_no=?",
+                                (job_in.value or "", rel_in.value or "", dest, room_no)
+                            )
+                            conn.commit()
+                            if nid_in.value and len(nid_in.value.strip()) == 14:
+                                register_gov_entry(room_no, name_in.value or "", nid_in.value.strip(), addr_in.value or "", phone_in.value or "", cin or date.today().isoformat(), job_in.value or "", rel_in.value or "")
+                                gov_badge.value = "✓ تم تحديث المهنة والديانة في السجل الحكومي!"
+                            notify("تم استخراج بيانات ظهر البطاقة!")
+                        page.update()
+
+            id_picker = ft.FilePicker(on_result=on_id_picked)
+
+            def trigger_id_cam(side):
+                photo_state["side"] = side
+                if id_picker not in page.overlay:
+                    page.overlay.append(id_picker)
+                    page.update()
+                id_picker.pick_files(allow_multiple=False, allowed_extensions=["png", "jpg", "jpeg"])
+
+            def get_guest_dict():
+                parsed = parse_egyptian_id(nid_in.value) or {}
+                return {
+                    "room_no": room_no,
+                    "name": name_in.value or "",
+                    "nid": nid_in.value or "",
+                    "address": addr_in.value or "",
+                    "phone": phone_in.value or "",
+                    "job": job_in.value or "",
+                    "religion": rel_in.value or "",
+                    "birth_date": parsed.get("birth_date", ""),
+                    "gender": parsed.get("gender", ""),
+                    "governorate": parsed.get("governorate", ""),
+                    "check_in": cin or date.today().isoformat()
+                }
+
+            def send_whatsapp_guest(e):
+                gd = get_guest_dict()
+                msg = (
+                    f"*إخطار نزيل - {get_setting(conn, 'hotel_name', info.get('hotel_name', 'الفندق'))}*
+"
+                    f"• الغرفة: {gd['room_no']}
+"
+                    f"• الاسم: {gd['name']}
+"
+                    f"• الرقم القومي: {gd['nid']}
+"
+                    f"• المهنة: {gd['job'] or '-'} | الديانة: {gd['religion'] or '-'}
+"
+                    f"• العنوان: {gd['address'] or '-'}
+"
+                    f"• الهاتف: {gd['phone'] or '-'}
+"
+                    f"• تاريخ الدخول: {gd['check_in']}"
+                )
+                wa_num = get_setting(conn, "gov_whatsapp_number", info.get("gov_whatsapp_number", ""))
+                page.launch_url(build_whatsapp_url(wa_num, msg))
+
+            def open_in_app_portal(e):
+                open_gov_webview(get_guest_dict(), lambda: open_room(room_no))
+
+            def save_room(e):
+                try:
+                    rv = float(rate_in.value or 0)
+                    pv = float(paid_in.value or 0)
+                except Exception:
+                    notify("يرجى إدخال أرقام صحيحة للمبالغ")
+                    return
+                new_cin = cin if cin else date.today().isoformat()
+                if st_dd.value == "vacant":
+                    conn.execute(
+                        "UPDATE rooms SET status='vacant', guest_name='', national_id='', phone='', address='', job='', religion='', check_in_date='', paid=0, notes=? WHERE room_no=?",
+                        (notes_in.value or "", room_no)
+                    )
+                else:
+                    conn.execute(
+                        """UPDATE rooms SET status=?, guest_name=?, national_id=?, phone=?, address=?, job=?, religion=?,
+                           id_photo_path=?, id_back_path=?, check_in_date=?, due_date=?, rate=?, paid=?, notes=? WHERE room_no=?""",
+                        (st_dd.value, name_in.value or "", nid_in.value or "", phone_in.value or "", addr_in.value or "",
+                         job_in.value or "", rel_in.value or "", photo_state["front"], photo_state["back"],
+                         new_cin, due_in.value or "", rv, pv, notes_in.value or "", room_no)
+                    )
+                    if nid_in.value and len(nid_in.value.strip()) == 14:
+                        register_gov_entry(room_no, name_in.value or "", nid_in.value.strip(), addr_in.value or "", phone_in.value or "", new_cin, job_in.value or "", rel_in.value or "")
+
+                    diff = pv - float(paid or 0)
+                    if diff > 0:
+                        emp_n = state["active_emp"]["name"] if state["active_emp"] else "موظف"
+                        conn.execute(
+                            "INSERT INTO transactions (emp_name, kind, amount, room_no, note, created_at) VALUES (?,?,?,?,?,?)",
+                            (emp_n, "إيراد غرفة", diff, room_no, f"دفعة من {name_in.value}", datetime.now().strftime("%Y-%m-%d %H:%M"))
+                        )
+                conn.commit()
+                notify(f"تم حفظ بيانات غرفة {room_no}")
+                show_home()
+
+            type_label = "إقامة دائمة" if rtype == "permanent" else "حجز يومي"
+            render_screen([
+                nav_header(f"غرفة {room_no} ({type_label})", show_home),
+                ft.Row([
+                    ft.ElevatedButton("تصوير وجه البطاقة", icon=ft.Icons.CAMERA_ALT, bgcolor="#0284C7", color="white", expand=True, on_click=lambda e: trigger_id_cam("front")),
+                    ft.ElevatedButton("تصوير ظهر البطاقة", icon=ft.Icons.FLIP_CAMERA_ANDROID, bgcolor="#0369A1", color="white", expand=True, on_click=lambda e: trigger_id_cam("back")),
+                ], spacing=8),
+                gov_badge,
+                ft.Container(
+                    bgcolor=p["card"], border=ft.border.all(1, p["border"]), border_radius=12, padding=10,
+                    content=ft.Column([
+                        ft.Text("التسجيل الحكومي والإرسال السريع:", size=12, weight=ft.FontWeight.BOLD, color=p["glow"]),
+                        ft.Row([
+                            ft.ElevatedButton("فتح البوابة (تعبئة تلقائية)", icon=ft.Icons.WEB, bgcolor="#10B981", color="white", expand=True, on_click=open_in_app_portal),
+                            ft.ElevatedButton("إرسال واتساب", icon=ft.Icons.SEND, bgcolor="#16A34A", color="white", expand=True, on_click=send_whatsapp_guest),
+                        ], spacing=8),
+                        ft.Row([
+                            ft.OutlinedButton("نسخ الرقم القومي", on_click=lambda e: copy_text("الرقم القومي", nid_in.value)),
+                            ft.OutlinedButton("نسخ الاسم", on_click=lambda e: copy_text("الاسم", name_in.value)),
+                            ft.OutlinedButton("نسخ العنوان", on_click=lambda e: copy_text("العنوان", addr_in.value)),
+                        ], wrap=True)
+                    ], spacing=6)
+                ),
+                st_dd,
+                name_in,
+                nid_in,
+                id_info_txt,
+                ft.Row([ft.Container(job_in, expand=True), ft.Container(rel_in, expand=True)]),
+                phone_in,
+                addr_in,
+                ft.Row([ft.Container(rate_in, expand=True), ft.Container(paid_in, expand=True)]),
+                due_in,
+                notes_in,
+                ft.ElevatedButton("حفظ التعديلات", icon=ft.Icons.SAVE, bgcolor=p["accent"], color="white", height=46, on_click=save_room)
+            ])
+
+        def show_gov_logs():
+            p = palette()
+            logs_col = ft.Column(spacing=8)
+
+            def get_all_logs():
+                return conn.execute(
+                    """SELECT id, room_no, guest_name, national_id, birth_date, gender, governorate, address, job, religion, phone, check_in_date, emp_name
+                       FROM gov_logs ORDER BY id DESC LIMIT 50"""
+                ).fetchall()
+
+            def get_today_report_text():
+                today_s = date.today().isoformat()
+                rows = conn.execute(
+                    """SELECT room_no, guest_name, national_id, birth_date, gender, governorate, address, job, religion, phone, check_in_date
+                       FROM gov_logs WHERE check_in_date=? ORDER BY room_no ASC""", (today_s,)
+                ).fetchall()
+                if not rows:
+                    return None, 0
+                hotel_n = get_setting(conn, "hotel_name", info.get("hotel_name", "الفندق"))
+                lines = [f"*كشف نزلاء {hotel_n} بتاريخ {today_s}:*"]
+                for r in rows:
+                    lines.append(format_gov_record(r[0], r[1], r[2], r[6], r[9], r[10], r[5], r[3], r[4], r[7], r[8]))
+                return "
+
+".join(lines), len(rows)
+
+            def copy_all_today(e):
+                txt, cnt = get_today_report_text()
+                if not txt:
+                    notify("لا توجد تسجيلات جديدة بتاريخ اليوم")
+                    return
+                page.set_clipboard(txt)
+                notify(f"تم نسخ كشف اليوم ({cnt} نزلاء)!")
+
+            def whatsapp_all_today(e):
+                txt, cnt = get_today_report_text()
+                if not txt:
+                    notify("لا توجد تسجيلات جديدة بتاريخ اليوم لإرسالها")
+                    return
+                wa_num = get_setting(conn, "gov_whatsapp_number", info.get("gov_whatsapp_number", ""))
+                page.launch_url(build_whatsapp_url(wa_num, txt))
+
+            def export_csv(e):
+                rows = get_all_logs()
+                if not rows:
+                    notify("السجل فارغ")
+                    return
+                csv_path = os.path.join(get_storage_dir(), f"gov_report_{date.today().isoformat()}.csv")
+                with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
+                    writer = csv.writer(f)
+                    writer.writerow(["الغرفة", "الاسم", "الرقم القومي", "تاريخ الميلاد", "النوع", "المحافظة", "العنوان", "المهنة", "الديانة", "الهاتف", "تاريخ الدخول", "الموظف"])
+                    for r in rows:
+                        writer.writerow([r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], r[12]])
+                notify(f"تم حفظ ملف الإكسل: {os.path.basename(csv_path)}")
+
+            def render_list():
+                logs_col.controls.clear()
+                rows = get_all_logs()
+                if not rows:
+                    logs_col.controls.append(ft.Text("لا توجد بيانات مسجلة بعد. قم بتصوير بطاقة أي نزيل داخل الغرفة.", color=p["sub"]))
+                for r in rows:
+                    _, rno, gname, nid, bdate, gender, gov, addr, job, religion, phone, cin, emp_n = r
+                    guest_d = {
+                        "room_no": rno, "name": gname, "nid": nid, "address": addr,
+                        "phone": phone, "job": job, "religion": religion,
+                        "birth_date": bdate, "gender": gender, "governorate": gov, "check_in": cin
+                    }
+                    logs_col.controls.append(
+                        ft.Container(
+                            bgcolor=p["card"], border=ft.border.all(1, p["border"]), border_radius=10, padding=10,
+                            content=ft.Column([
+                                ft.Row([
+                                    ft.Text(f"غرفة {rno} - {gname}", weight=ft.FontWeight.BOLD, color=p["glow"], expand=True),
+                                    ft.Container(bgcolor="#065F46", padding=ft.padding.symmetric(horizontal=8, vertical=2), border_radius=6,
+                                                 content=ft.Text("مسجل حكومياً", size=10, color="#A7F3D0"))
+                                ]),
+                                ft.Text(f"الرقم القومي: {nid} ({gender} - {gov} - مواليد {bdate})", size=12, color=p["text"], selectable=True),
+                                ft.Text(f"المهنة: {job or '-'} | الديانة: {religion or '-'} | العنوان: {addr or '-'}", size=11, color=p["sub"]),
+                                ft.Row([
+                                    ft.Text(f"دخول: {cin} | الموظف: {emp_n}", size=10, color=p["sub"], expand=True),
+                                    ft.IconButton(ft.Icons.WEB, icon_size=18, tooltip="تعبئة في البوابة", on_click=lambda e, gd=guest_d: open_gov_webview(gd, show_gov_logs)),
+                                    ft.IconButton(ft.Icons.COPY, icon_size=18, tooltip="نسخ الرقم القومي", on_click=lambda e, n=nid: copy_text("الرقم القومي", n))
+                                ])
+                            ], spacing=3)
+                        )
+                    )
+                page.update()
+
+            render_screen([
+                nav_header("السجل الحكومي التلقائي للنزلاء", show_home),
+                ft.Row([
+                    ft.ElevatedButton("إرسال كشف اليوم واتساب", icon=ft.Icons.SEND, bgcolor="#16A34A", color="white", expand=True, on_click=whatsapp_all_today),
+                    ft.ElevatedButton("نسخ كشف اليوم", icon=ft.Icons.COPY_ALL, bgcolor=p["accent"], color="white", expand=True, on_click=copy_all_today),
+                ], spacing=8),
+                ft.Row([
+                    ft.OutlinedButton("تصدير إكسل (CSV)", icon=ft.Icons.DOWNLOAD, expand=True, on_click=export_csv),
+                    ft.OutlinedButton("فتح البوابة المدمجة", icon=ft.Icons.WEB, expand=True, on_click=lambda e: open_gov_webview({}, show_gov_logs)),
+                ], spacing=8),
+                logs_col
+            ])
+            render_list()
+
+        def show_handover():
+            p = palette()
+            emp_n = state["active_emp"]["name"] if state["active_emp"] else "موظف"
+            cash_in = ft.TextField(label="المبلغ النقدي المسلم في الصندوق", keyboard_type=ft.KeyboardType.NUMBER)
+            note_in = ft.TextField(label="ملاحظات الوردية للموظف التالي", multiline=True)
+            col = ft.Column(spacing=8)
+
+            def load():
+                col.controls.clear()
+                for hid, femp, cash, nt, dt in conn.execute("SELECT id, from_emp, cash_amount, note, created_at FROM handovers ORDER BY id DESC LIMIT 15"):
+                    col.controls.append(ft.Container(
+                        bgcolor=p["card"], border=ft.border.all(1, p["border"]), border_radius=10, padding=10,
+                        content=ft.Column([
+                            ft.Row([
+                                ft.Text(f"الموظف: {femp}", weight=ft.FontWeight.BOLD, color=p["glow"], expand=True),
+                                ft.Text(f"العهدة: {cash:,.0f}", weight=ft.FontWeight.BOLD, color="#10B981")
+                            ]),
+                            ft.Text(nt or "لا توجد ملاحظات", color=p["text"], size=13),
+                            ft.Text(dt, color=p["sub"], size=11)
+                        ], spacing=4)
+                    ))
+                page.update()
+
+            def add_handover(e):
+                try:
+                    cv = float(cash_in.value or 0)
+                except Exception:
+                    notify("أدخل مبلغاً صحيحاً")
+                    return
+                conn.execute("INSERT INTO handovers (from_emp, cash_amount, note, created_at) VALUES (?,?,?,?)",
+                             (emp_n, cv, note_in.value or "", datetime.now().strftime("%Y-%m-%d %H:%M")))
+                conn.commit()
+                cash_in.value = ""
+                note_in.value = ""
+                notify("تم تسجيل تسليم الوردية بنجاح")
+                load()
+
+            render_screen([
+                nav_header("تسليم الوردية والعهدة النقدية", show_home),
+                ft.Text(f"الموظف الحالي: {emp_n}", color=p["glow"], weight=ft.FontWeight.BOLD),
+                cash_in,
+                note_in,
+                ft.ElevatedButton("تسجيل تسليم الوردية", icon=ft.Icons.SWAP_HORIZ, bgcolor=p["accent"], color="white", on_click=add_handover),
+                ft.Divider(),
+                ft.Text("سجل الورديات السابقة:", weight=ft.FontWeight.BOLD, color=p["text"]),
+                col
+            ])
+            load()
+
+        def show_settings():
+            p = palette()
+            h_name = ft.TextField(label="اسم الفندق", value=get_setting(conn, "hotel_name", info.get("hotel_name", "")))
+            gov_url = ft.TextField(label="رابط الموقع الحكومي", value=get_setting(conn, "gov_portal_url", info.get("gov_portal_url", "")))
+            wa_num = ft.TextField(label="رقم واتساب المتابعة / المدير (مثال: 2010xxxxxxxx)", value=get_setting(conn, "gov_whatsapp_number", info.get("gov_whatsapp_number", "")), keyboard_type=ft.KeyboardType.PHONE)
+            ocr_k = ft.TextField(label="مفتاح OCR API", value=get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "helloworld")))
+
+            emps = conn.execute("SELECT id, name, photo_path FROM employees ORDER BY id ASC").fetchall()
+            e1_name = ft.TextField(label="اسم الموظف الأول", value=emps[0][1])
+            e1_pin = ft.TextField(label="رقم سري جديد للموظف 1 (اتركه فارغاً للإبقاء)", keyboard_type=ft.KeyboardType.NUMBER)
+            e2_name = ft.TextField(label="اسم الموظف الثاني", value=emps[1][1])
+            e2_pin = ft.TextField(label="رقم سري جديد للموظف 2 (اتركه فارغاً للإبقاء)", keyboard_type=ft.KeyboardType.NUMBER)
+
+            pick_target = {"emp_id": 1}
+            def on_emp_photo(e: ft.FilePickerResultEvent):
+                if e.files and len(e.files) > 0:
+                    src = getattr(e.files[0], "path", None)
+                    if src and os.path.exists(src):
+                        ext = os.path.splitext(src)[1] or ".jpg"
+                        dest = os.path.join(get_storage_dir(), f"emp_{pick_target['emp_id']}_{int(datetime.now().timestamp())}{ext}")
+                        shutil.copyfile(src, dest)
+                        conn.execute("UPDATE employees SET photo_path=? WHERE id=?", (dest, pick_target["emp_id"]))
+                        conn.commit()
+                        notify("تم تحديث صورة الموظف بنجاح")
+
+            emp_picker = ft.FilePicker(on_result=on_emp_photo)
+            def pick_photo(eid):
+                pick_target["emp_id"] = eid
+                if emp_picker not in page.overlay:
+                    page.overlay.append(emp_picker)
+                    page.update()
+                emp_picker.pick_files(allow_multiple=False, allowed_extensions=["png", "jpg", "jpeg"])
+
+            def save_all(e):
+                set_setting(conn, "hotel_name", h_name.value.strip())
+                set_setting(conn, "gov_portal_url", gov_url.value.strip())
+                set_setting(conn, "gov_whatsapp_number", wa_num.value.strip())
+                set_setting(conn, "ocr_api_key", ocr_k.value.strip())
+                conn.execute("UPDATE employees SET name=? WHERE id=1", (e1_name.value.strip(),))
+                conn.execute("UPDATE employees SET name=? WHERE id=2", (e2_name.value.strip(),))
+                if e1_pin.value and len(e1_pin.value.strip()) >= 4:
+                    conn.execute("UPDATE employees SET pin_hash=? WHERE id=1", (hash_pw(e1_pin.value.strip()),))
+                if e2_pin.value and len(e2_pin.value.strip()) >= 4:
+                    conn.execute("UPDATE employees SET pin_hash=? WHERE id=2", (hash_pw(e2_pin.value.strip()),))
+                conn.commit()
+                apply_page_props()
+                notify("تم حفظ إعدادات الفندق والموظفين")
+                show_home()
+
+            render_screen([
+                nav_header("إعدادات الفندق والموظفين", show_home),
+                h_name, gov_url, wa_num, ocr_k,
+                ft.Divider(),
+                e1_name, e1_pin,
+                ft.OutlinedButton("تغيير صورة الموظف الأول", icon=ft.Icons.IMAGE, on_click=lambda e: pick_photo(1)),
+                ft.Divider(),
+                e2_name, e2_pin,
+                ft.OutlinedButton("تغيير صورة الموظف الثاني", icon=ft.Icons.IMAGE, on_click=lambda e: pick_photo(2)),
+                ft.ElevatedButton("حفظ الإعدادات", icon=ft.Icons.SAVE, bgcolor=p["accent"], color="white", height=46, on_click=save_all)
+            ])
+
+        def show_home():
+            p = palette()
+            emp = state["active_emp"] or {"name": "موظف", "photo": ""}
+            rooms = conn.execute("SELECT room_no, room_type, status, guest_name, due_date, rate, paid FROM rooms ORDER BY room_no ASC").fetchall()
+
+            vacant_c = sum(1 for r in rooms if r[1] == "daily" and r[2] == "vacant")
+            occ_daily_c = sum(1 for r in rooms if r[1] == "daily" and r[2] == "occupied")
+            clean_c = sum(1 for r in rooms if r[2] == "cleaning")
+            perm_c = sum(1 for r in rooms if r[1] == "permanent")
+
+            alerts = []
+            soon_str = (date.today() + timedelta(days=3)).isoformat()
+            for rno, rtype, st, gname, due, rate, paid in rooms:
+                if rtype == "permanent" and due and due <= soon_str:
+                    alerts.append(f"غرفة {rno} ({gname}): موعد الإيجار {due}")
+
+            avatar = ft.Image(src=emp["photo"], width=44, height=44, fit=ft.ImageFit.COVER,
+                              error_content=ft.Icon(ft.Icons.PERSON, color=p["glow"])) if (emp["photo"] and os.path.exists(emp["photo"])) else ft.Icon(ft.Icons.PERSON, color=p["glow"])
+
+            top_bar = ft.Row([
+                ft.Container(content=avatar, width=46, height=46, border_radius=23, border=ft.border.all(2, p["glow"])),
+                ft.Column([
+                    ft.Text(get_setting(conn, "hotel_name", info.get("hotel_name", "فندق الواحة")), size=15, weight=ft.FontWeight.BOLD, color=p["text"]),
+                    ft.Text(f"الوردية: {emp['name']}", size=12, color=p["glow"])
+                ], spacing=1, expand=True),
+                ft.IconButton(ft.Icons.SETTINGS, icon_color=p["sub"], tooltip="الإعدادات", on_click=lambda e: show_settings()),
+                ft.IconButton(ft.Icons.PALETTE, icon_color=p["glow"], tooltip="الثيم", on_click=cycle_theme),
+                ft.IconButton(ft.Icons.LOGOUT, icon_color="#EF4444", tooltip="تبديل الموظف", on_click=lambda e: show_login())
+            ])
+
+            stats_row = ft.Row([
+                ft.Container(bgcolor="#1E3A8A", padding=8, border_radius=10, expand=True,
+                             content=ft.Column([ft.Text(str(perm_c), size=18, weight=ft.FontWeight.BOLD, color="white"), ft.Text("مقيم دائم", size=10, color="#BFDBFE")], horizontal_alignment=ft.CrossAxisAlignment.CENTER)),
+                ft.Container(bgcolor="#065F46", padding=8, border_radius=10, expand=True,
+                             content=ft.Column([ft.Text(str(vacant_c), size=18, weight=ft.FontWeight.BOLD, color="white"), ft.Text("شاغرة", size=10, color="#A7F3D0")], horizontal_alignment=ft.CrossAxisAlignment.CENTER)),
+                ft.Container(bgcolor="#991B1B", padding=8, border_radius=10, expand=True,
+                             content=ft.Column([ft.Text(str(occ_daily_c), size=18, weight=ft.FontWeight.BOLD, color="white"), ft.Text("مشغولة", size=10, color="#FECACA")], horizontal_alignment=ft.CrossAxisAlignment.CENTER)),
+                ft.Container(bgcolor="#92400E", padding=8, border_radius=10, expand=True,
+                             content=ft.Column([ft.Text(str(clean_c), size=18, weight=ft.FontWeight.BOLD, color="white"), ft.Text("تنظيف", size=10, color="#FDE68A")], horizontal_alignment=ft.CrossAxisAlignment.CENTER)),
+            ], spacing=6)
+
+            action_bar = ft.Row([
+                ft.ElevatedButton("السجل الحكومي", icon=ft.Icons.BADGE, bgcolor="#059669", color="white", expand=True, on_click=lambda e: show_gov_logs()),
+                ft.ElevatedButton("تسليم الوردية", icon=ft.Icons.SWAP_HORIZ, bgcolor=p["accent"], color="white", expand=True, on_click=lambda e: show_handover()),
+            ], spacing=8)
+
+            def set_filter(f):
+                state["filter"] = f
+                show_home()
+
+            filter_bar = ft.Row([
+                ft.OutlinedButton("الكل (38)", on_click=lambda e: set_filter("all")),
+                ft.OutlinedButton("الدائمين (20)", on_click=lambda e: set_filter("permanent")),
+                ft.OutlinedButton("اليومية (18)", on_click=lambda e: set_filter("daily")),
+                ft.OutlinedButton("تنظيف", on_click=lambda e: set_filter("cleaning")),
+            ], wrap=True, spacing=6)
+
+            grid = ft.Row(wrap=True, spacing=8, run_spacing=8, alignment=ft.MainAxisAlignment.CENTER)
+            for rno, rtype, st, gname, due, rate, paid in rooms:
+                if state["filter"] == "permanent" and rtype != "permanent":
+                    continue
+                if state["filter"] == "daily" and rtype != "daily":
+                    continue
+                if state["filter"] == "cleaning" and st != "cleaning":
+                    continue
+
+                if st == "cleaning":
+                    bg_c, badge = "#B45309", "تنظيف"
+                elif rtype == "permanent":
+                    bg_c, badge = "#1D4ED8", "دائم"
+                elif st == "occupied":
+                    bg_c, badge = "#B91C1C", "مشغولة"
+                else:
+                    bg_c, badge = "#047857", "شاغرة"
+
+                grid.controls.append(
+                    ft.Container(
+                        width=76, height=74, border_radius=12, bgcolor=bg_c, padding=6,
+                        on_click=lambda e, rn=rno: open_room(rn),
+                        content=ft.Column([
+                            ft.Text(str(rno), size=18, weight=ft.FontWeight.BOLD, color="white"),
+                            ft.Text(badge, size=10, color="#F8FAFC"),
+                            ft.Text((gname[:8] if gname else "-"), size=9, color="#E2E8F0", max_lines=1)
+                        ], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=1)
+                    )
+                )
+
+            controls = [top_bar, stats_row, action_bar]
+            if alerts:
+                controls.append(ft.Container(
+                    bgcolor="#7F1D1D", padding=10, border_radius=10,
+                    content=ft.Column([ft.Text("تنبيهات الإيجار المستحقة:", weight=ft.FontWeight.BOLD, color="#FCA5A5", size=12)] +
+                                      [ft.Text(a, color="white", size=11) for a in alerts[:3]], spacing=2)
+                ))
+            controls.extend([filter_bar, grid])
+            render_screen(controls)
+
+        show_login()
 
     except Exception:
         page.clean()
         page.scroll = ft.ScrollMode.AUTO
-        page.add(
-            ft.Text("Error:", color="red", size=18, weight=ft.FontWeight.BOLD),
-            ft.Text(traceback.format_exc(), color="white", size=12, selectable=True)
-        )
+        page.add(ft.Text("Error:", color="red", size=18), ft.Text(traceback.format_exc(), color="white", size=11, selectable=True))
         page.update()
 
 ft.app(target=main, assets_dir="assets")

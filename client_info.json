@@ -1,4 +1,11 @@
 {
-    "client_name": "Ali",
-    "app_title": "Ali Assistant"
+  "hotel_name": "فندق الواحة الصغير",
+  "app_title": "نظام إدارة الفندق",
+  "total_rooms": 38,
+  "permanent_rooms": 20,
+  "gov_portal_url": "https://www.digital.gov.eg",
+  "gov_whatsapp_number": "201000000000",
+  "ocr_api_key": "helloworld",
+  "emp1_name": "أحمد محمد",
+  "emp2_name": "محمود علي"
 }
