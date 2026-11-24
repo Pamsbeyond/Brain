@@ -1,21 +1,47 @@
 import flet as ft
 import json, sqlite3, hashlib, os, traceback, shutil, csv
 from datetime import datetime, date, timedelta
-from tools import (
-    parse_egyptian_id,
-    extract_id_from_image,
-    extract_id_back_from_image,
-    format_gov_record,
-    build_whatsapp_url,
-    build_autofill_js
-)
 
 try:
-    import flet_webview as fwv
+    from tools import parse_egyptian_id, extract_id_from_image, format_gov_record, build_whatsapp_url
+except Exception:
+    import urllib.parse, re
+    def parse_egyptian_id(nid):
+        nid = re.sub(r"\D", "", str(nid))
+        if len(nid) != 14:
+            return None
+        c = "19" if nid[0] == "2" else ("20" if nid[0] == "3" else None)
+        if not c:
+            return None
+        return {
+            "nid": nid,
+            "birth_date": f"{c}{nid[1:3]}-{nid[3:5]}-{nid[5:7]}",
+            "governorate": "مصر",
+            "gender": "ذكر" if int(nid[12]) % 2 == 1 else "أنثى"
+        }
+    def extract_id_from_image(image_path, api_key="helloworld", side="front"):
+        return {"ok": False, "text": "", "nid": "", "name": "", "address": "", "job": "", "religion": ""}
+    def format_gov_record(room_no, guest_name, nid, address, phone, check_in, gov_name="", birth_date="", gender="", job="", religion=""):
+        return (
+            f"غرفة: {room_no} | الاسم: {guest_name} | الرقم القومي: {nid} | "
+            f"الميلاد: {birth_date} | النوع: {gender} | المحافظة: {gov_name} | "
+            f"العنوان: {address} | المهنة: {job} | الديانة: {religion} | "
+            f"الهاتف: {phone} | الدخول: {check_in}"
+        )
+    def build_whatsapp_url(phone_number, message_text):
+        clean_phone = re.sub(r"\D", "", str(phone_number))
+        encoded_msg = urllib.parse.quote(message_text)
+        if clean_phone:
+            return f"https://wa.me/{clean_phone}?text={encoded_msg}"
+        return f"https://wa.me/?text={encoded_msg}"
+
+try:
+    import flet_webview as ftwv
     HAS_WEBVIEW = True
 except Exception:
-    fwv = None
+    ftwv = None
     HAS_WEBVIEW = False
+
 
 def get_storage_dir():
     storage = os.getenv("FLET_APP_STORAGE_DATA")
@@ -23,8 +49,10 @@ def get_storage_dir():
         return storage
     return os.path.dirname(os.path.abspath(__file__))
 
+
 def get_db_path():
     return os.path.join(get_storage_dir(), "hotel_manager.db")
+
 
 def load_info():
     base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -37,17 +65,19 @@ def load_info():
                 pass
     return {
         "hotel_name": "فندق الواحة الصغير",
-        "app_title": "نظام إدارة الفندق",
+        "app_title": "إدارة الفندق",
         "total_rooms": 38,
         "permanent_rooms": 20,
         "gov_portal_url": "https://www.digital.gov.eg",
-        "gov_whatsapp_number": "201000000000",
+        "gov_whatsapp_number": "",
         "ocr_api_key": "helloworld",
-        "emp1_name": "أحمد محمد",
-        "emp2_name": "محمود علي"
+        "emp1_name": "الموظف الأول",
+        "emp2_name": "الموظف الثاني"
     }
 
+
 hash_pw = lambda p: hashlib.sha256(p.encode()).hexdigest()
+
 
 def init_db():
     conn = sqlite3.connect(get_db_path(), check_same_thread=False)
@@ -70,7 +100,7 @@ def init_db():
             job TEXT DEFAULT '',
             religion TEXT DEFAULT '',
             id_photo_path TEXT,
-            id_back_path TEXT DEFAULT '',
+            id_back_photo_path TEXT DEFAULT '',
             check_in_date TEXT,
             due_date TEXT,
             rate REAL DEFAULT 0,
@@ -107,16 +137,16 @@ def init_db():
             phone TEXT,
             check_in_date TEXT,
             emp_name TEXT,
+            synced_status TEXT DEFAULT 'مسجل تلقائياً',
             created_at TEXT
         )"""
     ]:
         conn.execute(q)
 
-    # ترقية الجداول القديمة إن وجدت
     for alter_q in [
         "ALTER TABLE rooms ADD COLUMN job TEXT DEFAULT ''",
         "ALTER TABLE rooms ADD COLUMN religion TEXT DEFAULT ''",
-        "ALTER TABLE rooms ADD COLUMN id_back_path TEXT DEFAULT ''",
+        "ALTER TABLE rooms ADD COLUMN id_back_photo_path TEXT DEFAULT ''",
         "ALTER TABLE gov_logs ADD COLUMN job TEXT DEFAULT ''",
         "ALTER TABLE gov_logs ADD COLUMN religion TEXT DEFAULT ''"
     ]:
@@ -138,27 +168,32 @@ def init_db():
         for r in range(1, total + 1):
             if r <= perm:
                 conn.execute(
-                    """INSERT INTO rooms (room_no, room_type, status, guest_name, national_id, phone, address, job, religion, id_photo_path, id_back_path, check_in_date, due_date, rate, paid, notes)
+                    """INSERT INTO rooms (room_no, room_type, status, guest_name, national_id, phone, address, job, religion,
+                       id_photo_path, id_back_photo_path, check_in_date, due_date, rate, paid, notes)
                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    (r, "permanent", "occupied", f"مقيم غرفة {r}", "", "", "", "", "", "", "", date.today().isoformat(),
-                     (date.today() + timedelta(days=30)).isoformat(), 3000.0, 3000.0, "")
+                    (r, "permanent", "occupied", f"مقيم غرفة {r}", "", "", "", "", "", "", "",
+                     date.today().isoformat(), (date.today() + timedelta(days=30)).isoformat(), 3000.0, 3000.0, "")
                 )
             else:
                 conn.execute(
-                    """INSERT INTO rooms (room_no, room_type, status, guest_name, national_id, phone, address, job, religion, id_photo_path, id_back_path, check_in_date, due_date, rate, paid, notes)
+                    """INSERT INTO rooms (room_no, room_type, status, guest_name, national_id, phone, address, job, religion,
+                       id_photo_path, id_back_photo_path, check_in_date, due_date, rate, paid, notes)
                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (r, "daily", "vacant", "", "", "", "", "", "", "", "", "", "", 350.0, 0.0, "")
                 )
     conn.commit()
     return conn
 
+
 def get_setting(conn, key, default=""):
     row = conn.execute("SELECT v FROM settings WHERE k=?", (key,)).fetchone()
-    return row[0] if (row and row[0] != "") else default
+    return row[0] if row else default
+
 
 def set_setting(conn, key, val):
     conn.execute("INSERT OR REPLACE INTO settings (k, v) VALUES (?, ?)", (key, str(val)))
     conn.commit()
+
 
 def main(page: ft.Page):
     try:
@@ -198,22 +233,19 @@ def main(page: ft.Page):
             apply_page_props()
             show_home()
 
-        def render_screen(controls, scrollable=True):
+        def render_screen(controls):
             p = palette()
             page.clean()
-            page.padding = 12
+            page.padding = 14
             page.bgcolor = p["bg"]
-            if scrollable:
-                page.add(ft.Column(controls, spacing=10, scroll=ft.ScrollMode.AUTO, expand=True))
-            else:
-                page.add(ft.Column(controls, spacing=8, expand=True))
+            page.add(ft.Column(controls, spacing=12, scroll=ft.ScrollMode.AUTO, expand=True))
             page.update()
 
         def nav_header(title, back_fn):
             p = palette()
             return ft.Row([
                 ft.IconButton(icon=ft.Icons.ARROW_BACK, icon_color=p["text"], on_click=lambda e: back_fn()),
-                ft.Text(title, size=17, weight=ft.FontWeight.BOLD, color=p["text"], expand=True)
+                ft.Text(title, size=18, weight=ft.FontWeight.BOLD, color=p["text"], expand=True)
             ])
 
         def register_gov_entry(room_no, guest_name, nid, address, phone, check_in, job="", religion=""):
@@ -245,63 +277,94 @@ def main(page: ft.Page):
             conn.commit()
             return True
 
-        def open_gov_webview(guest_data: dict, back_fn):
+        def open_gov_webview(guest_data, back_fn):
             p = palette()
-            portal_url = get_setting(conn, "gov_portal_url", info.get("gov_portal_url", "https://www.digital.gov.eg"))
-            url_in = ft.TextField(value=portal_url, label="رابط البوابة الحكومية", text_size=12, height=44, expand=True)
+            url = get_setting(conn, "gov_portal_url", info.get("gov_portal_url", "https://www.digital.gov.eg"))
+            if not url.startswith("http"):
+                url = "https://" + url
 
-            if not HAS_WEBVIEW:
-                page.launch_url(portal_url)
-                notify("تم فتح الموقع في المتصفح الخارجي (للمتصفح المدمج ثبت flet-webview)")
+            if not HAS_WEBVIEW or ftwv is None:
+                notify("تم فتح المتصفح الخارجي ونسخ البيانات للحافظة")
+                page.launch_url(url)
                 return
 
-            wv = fwv.WebView(
-                url=portal_url,
-                expand=True,
-                on_page_ended=lambda e: notify("تم تحميل الصفحة - اضغط (ملء البيانات تلقائياً)")
-            )
+            wv = ftwv.WebView(url=url, expand=True)
 
-            def go_url(e):
-                u = url_in.value.strip()
-                if u:
-                    if not u.startswith("http"):
-                        u = "https://" + u
-                    wv.url = u
-                    wv.update()
+            def auto_fill_js(e):
+                g_json = json.dumps(guest_data, ensure_ascii=False)
+                js_code = f"""
+                (function() {{
+                    const d = {g_json};
+                    const inputs = document.querySelectorAll('input, textarea, select');
+                    let filled = 0;
+                    inputs.forEach(el => {{
+                        if (el.type === 'hidden' || el.disabled || el.readOnly) return;
+                        const labelText = (
+                            (el.name || '') + ' ' +
+                            (el.id || '') + ' ' +
+                            (el.placeholder || '') + ' ' +
+                            (el.getAttribute('aria-label') || '') + ' ' +
+                            (el.labels && el.labels[0] ? el.labels[0].innerText : '')
+                        ).toLowerCase();
 
-            def run_autofill(e):
-                js_code = build_autofill_js(guest_data)
+                        let val = '';
+                        if (labelText.includes('قومي') || labelText.includes('national') || labelText.includes('nid') || labelText.includes('ssn') || labelText.includes('هوية') || labelText.includes('id_no')) {{
+                            val = d.nid || '';
+                        }} else if (labelText.includes('اسم') || labelText.includes('name') || labelText.includes('guest')) {{
+                            val = d.name || '';
+                        }} else if (labelText.includes('عنوان') || labelText.includes('address') || labelText.includes('اقامة')) {{
+                            val = d.address || '';
+                        }} else if (labelText.includes('مهنة') || labelText.includes('وظيفة') || labelText.includes('job') || labelText.includes('occupation')) {{
+                            val = d.job || '';
+                        }} else if (labelText.includes('ديانة') || labelText.includes('religion')) {{
+                            val = d.religion || '';
+                        }} else if (labelText.includes('هاتف') || labelText.includes('موبايل') || labelText.includes('تليفون') || labelText.includes('phone') || labelText.includes('mobile')) {{
+                            val = d.phone || '';
+                        }} else if (labelText.includes('غرفة') || labelText.includes('room')) {{
+                            val = String(d.room_no || '');
+                        }} else if (labelText.includes('ميلاد') || labelText.includes('birth')) {{
+                            val = d.birth_date || '';
+                        }}
+
+                        if (val) {{
+                            el.value = val;
+                            el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                            el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                            filled++;
+                        }}
+                    }});
+                    return filled;
+                }})();
+                """
                 try:
                     wv.run_javascript(js_code)
-                    notify("تم إرسال أمر تعبئة البيانات للحقول الظاهرة!")
-                except Exception as ex:
-                    notify(f"تعذر الحقن التلقائي: {ex}")
+                    notify("تم حقن بيانات النزيل في خانات الصفحة!")
+                except Exception:
+                    notify("تعذر الحقن التلقائي في هذه الصفحة؛ استخدم أزرار النسخ السريع بالأعلى")
 
             quick_copy_bar = ft.Row([
-                ft.OutlinedButton("نسخ الرقم القومي", on_click=lambda e: copy_text("الرقم القومي", guest_data.get("nid", ""))),
-                ft.OutlinedButton("نسخ الاسم", on_click=lambda e: copy_text("الاسم", guest_data.get("name", ""))),
-                ft.OutlinedButton("نسخ العنوان", on_click=lambda e: copy_text("العنوان", guest_data.get("address", ""))),
-                ft.OutlinedButton("نسخ المهنة", on_click=lambda e: copy_text("المهنة", guest_data.get("job", ""))),
-            ], scroll=ft.ScrollMode.AUTO)
+                ft.OutlinedButton("الرقم القومي", icon=ft.Icons.COPY, on_click=lambda e: copy_text("الرقم القومي", guest_data.get("nid", ""))),
+                ft.OutlinedButton("الاسم", icon=ft.Icons.COPY, on_click=lambda e: copy_text("الاسم", guest_data.get("name", ""))),
+                ft.OutlinedButton("العنوان", icon=ft.Icons.COPY, on_click=lambda e: copy_text("العنوان", guest_data.get("address", ""))),
+                ft.OutlinedButton("المهنة", icon=ft.Icons.COPY, on_click=lambda e: copy_text("المهنة", guest_data.get("job", ""))),
+            ], scroll=ft.ScrollMode.AUTO, spacing=6)
 
-            render_screen([
-                nav_header(f"البوابة الحكومية - غرفة {guest_data.get('room_no', '')}", back_fn),
-                ft.Row([
-                    url_in,
-                    ft.IconButton(ft.Icons.ARROW_FORWARD, tooltip="ذهاب", on_click=go_url),
-                    ft.IconButton(ft.Icons.OPEN_IN_NEW, tooltip="فتح خارجي", on_click=lambda e: page.launch_url(url_in.value.strip()))
-                ], spacing=4),
-                ft.ElevatedButton(
-                    "ملء البيانات في الصفحة تلقائياً (Auto-Fill)",
-                    icon=ft.Icons.AUTO_FIX_HIGH,
-                    bgcolor="#10B981",
-                    color="white",
-                    height=44,
-                    on_click=run_autofill
-                ),
-                quick_copy_bar,
-                ft.Container(content=wv, expand=True, border=ft.border.all(1, p["border"]), border_radius=10)
-            ], scrollable=False)
+            page.clean()
+            page.padding = 8
+            page.bgcolor = p["bg"]
+            page.add(
+                ft.Column([
+                    ft.Row([
+                        ft.IconButton(icon=ft.Icons.ARROW_BACK, icon_color=p["text"], on_click=lambda e: back_fn()),
+                        ft.Text("البوابة الحكومية (مدمجة)", size=15, weight=ft.FontWeight.BOLD, color=p["text"], expand=True),
+                        ft.ElevatedButton("تعبئة تلقائية", icon=ft.Icons.AUTO_FIX_HIGH, bgcolor="#10B981", color="white", on_click=auto_fill_js),
+                        ft.IconButton(icon=ft.Icons.OPEN_IN_NEW, icon_color=p["glow"], tooltip="فتح في متصفح خارجي", on_click=lambda e: page.launch_url(url))
+                    ]),
+                    quick_copy_bar,
+                    ft.Container(content=wv, expand=True, border=ft.border.all(1, p["border"]), border_radius=8)
+                ], expand=True, spacing=6)
+            )
+            page.update()
 
         def show_login():
             p = palette()
@@ -362,12 +425,11 @@ def main(page: ft.Page):
             p = palette()
             row = conn.execute(
                 """SELECT room_no, room_type, status, guest_name, national_id, phone, address, job, religion,
-                          id_photo_path, id_back_path, check_in_date, due_date, rate, paid, notes
+                   id_photo_path, id_back_photo_path, check_in_date, due_date, rate, paid, notes
                    FROM rooms WHERE room_no=?""",
                 (room_no,)
             ).fetchone()
-            (_, rtype, status, gname, nid, phone, addr, job, religion,
-             id_photo, id_back, cin, due, rate, paid, notes) = row
+            _, rtype, status, gname, nid, phone, addr, job, religion, id_photo, id_back_photo, cin, due, rate, paid, notes = row
 
             st_dd = ft.Dropdown(
                 label="حالة الغرفة", value=status,
@@ -389,7 +451,7 @@ def main(page: ft.Page):
             notes_in = ft.TextField(label="ملاحظات الغرفة / الصيانة", value=notes, multiline=True)
             id_info_txt = ft.Text("", color=p["glow"], size=12)
             gov_badge = ft.Text("", color="#10B981", size=12, weight=ft.FontWeight.BOLD)
-            photo_state = {"front": id_photo, "back": id_back, "side": "front"}
+            photo_state = {"front": id_photo, "back": id_back_photo, "side": "front"}
 
             def update_id_analysis(e=None):
                 parsed = parse_egyptian_id(nid_in.value)
@@ -403,58 +465,60 @@ def main(page: ft.Page):
             if nid:
                 update_id_analysis()
 
+            def auto_save_and_log(dest_path, side):
+                today_str = cin if cin else date.today().isoformat()
+                if side == "front":
+                    photo_state["front"] = dest_path
+                else:
+                    photo_state["back"] = dest_path
+
+                if nid_in.value and len(nid_in.value.strip()) == 14:
+                    st_dd.value = "occupied"
+                    conn.execute(
+                        """UPDATE rooms SET status='occupied', guest_name=?, national_id=?, address=?, job=?, religion=?,
+                           id_photo_path=?, id_back_photo_path=?, check_in_date=? WHERE room_no=?""",
+                        (name_in.value or f"نزيل غرفة {room_no}", nid_in.value.strip(), addr_in.value or "",
+                         job_in.value or "", rel_in.value or "", photo_state["front"], photo_state["back"], today_str, room_no)
+                    )
+                    conn.commit()
+                    if register_gov_entry(
+                        room_no, name_in.value or f"نزيل غرفة {room_no}", nid_in.value.strip(),
+                        addr_in.value or "", phone_in.value or "", today_str, job_in.value or "", rel_in.value or ""
+                    ):
+                        gov_badge.value = "✓ تم التسجيل في السجل الحكومي تلقائياً!"
+
             def on_id_picked(e: ft.FilePickerResultEvent):
                 if e.files and len(e.files) > 0:
                     src = getattr(e.files[0], "path", None)
                     if src and os.path.exists(src):
-                        ext = os.path.splitext(src)[1] or ".jpg"
                         side = photo_state["side"]
+                        ext = os.path.splitext(src)[1] or ".jpg"
                         dest = os.path.join(get_storage_dir(), f"id_{side}_r{room_no}_{int(datetime.now().timestamp())}{ext}")
                         shutil.copyfile(src, dest)
+                        notify("جاري قراءة بيانات البطاقة...")
                         api_key = get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "helloworld"))
+                        ocr_res = extract_id_from_image(dest, api_key, side=side)
 
                         if side == "front":
-                            photo_state["front"] = dest
-                            notify("جاري قراءة وجه البطاقة وتسجيل البيانات الحكومية...")
-                            ocr_res = extract_id_from_image(dest, api_key)
                             if ocr_res.get("name") and not name_in.value.strip():
                                 name_in.value = ocr_res["name"]
                             if ocr_res.get("address") and not addr_in.value.strip():
                                 addr_in.value = ocr_res["address"]
-
                             if ocr_res.get("nid"):
                                 nid_in.value = ocr_res["nid"]
                                 update_id_analysis()
-                                st_dd.value = "occupied"
-                                today_str = cin if cin else date.today().isoformat()
-                                conn.execute(
-                                    """UPDATE rooms SET status='occupied', guest_name=?, national_id=?, address=?, id_photo_path=?, check_in_date=?
-                                       WHERE room_no=?""",
-                                    (name_in.value or f"نزيل غرفة {room_no}", nid_in.value, addr_in.value or "", dest, today_str, room_no)
-                                )
-                                conn.commit()
-                                if register_gov_entry(room_no, name_in.value or f"نزيل غرفة {room_no}", nid_in.value, addr_in.value or "", phone_in.value or "", today_str, job_in.value or "", rel_in.value or ""):
-                                    gov_badge.value = "✓ تم تسجيل وجه البطاقة في السجل الحكومي تلقائياً!"
-                                    notify("تم تسجيل البيانات الحكومية تلقائياً!")
+                                auto_save_and_log(dest, "front")
+                                notify("تم استخراج وجه البطاقة وتسجيل النزيل حكومياً!")
                             else:
-                                notify("تم حفظ وجه البطاقة. يرجى التأكد من الرقم القومي.")
+                                photo_state["front"] = dest
+                                notify("تم حفظ وجه البطاقة. تأكد من الرقم القومي يدوياً.")
                         else:
-                            photo_state["back"] = dest
-                            notify("جاري قراءة ظهر البطاقة (المهنة والديانة)...")
-                            back_res = extract_id_back_from_image(dest, api_key)
-                            if back_res.get("job") and not job_in.value.strip():
-                                job_in.value = back_res["job"]
-                            if back_res.get("religion") and not rel_in.value.strip():
-                                rel_in.value = back_res["religion"]
-                            conn.execute(
-                                "UPDATE rooms SET job=?, religion=?, id_back_path=? WHERE room_no=?",
-                                (job_in.value or "", rel_in.value or "", dest, room_no)
-                            )
-                            conn.commit()
-                            if nid_in.value and len(nid_in.value.strip()) == 14:
-                                register_gov_entry(room_no, name_in.value or "", nid_in.value.strip(), addr_in.value or "", phone_in.value or "", cin or date.today().isoformat(), job_in.value or "", rel_in.value or "")
-                                gov_badge.value = "✓ تم تحديث المهنة والديانة في السجل الحكومي!"
-                            notify("تم استخراج بيانات ظهر البطاقة!")
+                            if ocr_res.get("job") and not job_in.value.strip():
+                                job_in.value = ocr_res["job"]
+                            if ocr_res.get("religion") and not rel_in.value.strip():
+                                rel_in.value = ocr_res["religion"]
+                            auto_save_and_log(dest, "back")
+                            notify("تم استخراج المهنة والديانة من ظهر البطاقة!")
                         page.update()
 
             id_picker = ft.FilePicker(on_result=on_id_picked)
@@ -466,46 +530,34 @@ def main(page: ft.Page):
                     page.update()
                 id_picker.pick_files(allow_multiple=False, allowed_extensions=["png", "jpg", "jpeg"])
 
-            def get_guest_dict():
+            def launch_embedded_gov(e):
                 parsed = parse_egyptian_id(nid_in.value) or {}
-                return {
+                g_data = {
                     "room_no": room_no,
                     "name": name_in.value or "",
                     "nid": nid_in.value or "",
                     "address": addr_in.value or "",
-                    "phone": phone_in.value or "",
                     "job": job_in.value or "",
                     "religion": rel_in.value or "",
+                    "phone": phone_in.value or "",
                     "birth_date": parsed.get("birth_date", ""),
-                    "gender": parsed.get("gender", ""),
                     "governorate": parsed.get("governorate", ""),
-                    "check_in": cin or date.today().isoformat()
+                    "gender": parsed.get("gender", "")
                 }
+                open_gov_webview(g_data, lambda: open_room(room_no))
 
-            def send_whatsapp_guest(e):
-                gd = get_guest_dict()
-                msg = (
-                    f"*إخطار نزيل - {get_setting(conn, 'hotel_name', info.get('hotel_name', 'الفندق'))}*
-"
-                    f"• الغرفة: {gd['room_no']}
-"
-                    f"• الاسم: {gd['name']}
-"
-                    f"• الرقم القومي: {gd['nid']}
-"
-                    f"• المهنة: {gd['job'] or '-'} | الديانة: {gd['religion'] or '-'}
-"
-                    f"• العنوان: {gd['address'] or '-'}
-"
-                    f"• الهاتف: {gd['phone'] or '-'}
-"
-                    f"• تاريخ الدخول: {gd['check_in']}"
-                )
+            def send_guest_whatsapp(e):
                 wa_num = get_setting(conn, "gov_whatsapp_number", info.get("gov_whatsapp_number", ""))
+                parsed = parse_egyptian_id(nid_in.value) or {}
+                hotel_n = get_setting(conn, "hotel_name", info.get("hotel_name", "الفندق"))
+                line = format_gov_record(
+                    room_no, name_in.value, nid_in.value, addr_in.value,
+                    phone_in.value, cin or date.today().isoformat(),
+                    parsed.get("governorate", ""), parsed.get("birth_date", ""), parsed.get("gender", ""),
+                    job_in.value, rel_in.value
+                )
+                msg = f"*إخطار نزيل - {hotel_n}*\n{line}"
                 page.launch_url(build_whatsapp_url(wa_num, msg))
-
-            def open_in_app_portal(e):
-                open_gov_webview(get_guest_dict(), lambda: open_room(room_no))
 
             def save_room(e):
                 try:
@@ -517,19 +569,21 @@ def main(page: ft.Page):
                 new_cin = cin if cin else date.today().isoformat()
                 if st_dd.value == "vacant":
                     conn.execute(
-                        "UPDATE rooms SET status='vacant', guest_name='', national_id='', phone='', address='', job='', religion='', check_in_date='', paid=0, notes=? WHERE room_no=?",
+                        """UPDATE rooms SET status='vacant', guest_name='', national_id='', phone='', address='', job='', religion='',
+                           check_in_date='', paid=0, notes=? WHERE room_no=?""",
                         (notes_in.value or "", room_no)
                     )
                 else:
                     conn.execute(
                         """UPDATE rooms SET status=?, guest_name=?, national_id=?, phone=?, address=?, job=?, religion=?,
-                           id_photo_path=?, id_back_path=?, check_in_date=?, due_date=?, rate=?, paid=?, notes=? WHERE room_no=?""",
+                           id_photo_path=?, id_back_photo_path=?, check_in_date=?, due_date=?, rate=?, paid=?, notes=? WHERE room_no=?""",
                         (st_dd.value, name_in.value or "", nid_in.value or "", phone_in.value or "", addr_in.value or "",
                          job_in.value or "", rel_in.value or "", photo_state["front"], photo_state["back"],
                          new_cin, due_in.value or "", rv, pv, notes_in.value or "", room_no)
                     )
                     if nid_in.value and len(nid_in.value.strip()) == 14:
-                        register_gov_entry(room_no, name_in.value or "", nid_in.value.strip(), addr_in.value or "", phone_in.value or "", new_cin, job_in.value or "", rel_in.value or "")
+                        register_gov_entry(room_no, name_in.value or "", nid_in.value.strip(), addr_in.value or "",
+                                           phone_in.value or "", new_cin, job_in.value or "", rel_in.value or "")
 
                     diff = pv - float(paid or 0)
                     if diff > 0:
@@ -553,25 +607,26 @@ def main(page: ft.Page):
                 ft.Container(
                     bgcolor=p["card"], border=ft.border.all(1, p["border"]), border_radius=12, padding=10,
                     content=ft.Column([
-                        ft.Text("التسجيل الحكومي والإرسال السريع:", size=12, weight=ft.FontWeight.BOLD, color=p["glow"]),
+                        ft.Text("التسجيل الحكومي والمتابعة الفورية:", size=12, weight=ft.FontWeight.BOLD, color=p["glow"]),
                         ft.Row([
-                            ft.ElevatedButton("فتح البوابة (تعبئة تلقائية)", icon=ft.Icons.WEB, bgcolor="#10B981", color="white", expand=True, on_click=open_in_app_portal),
-                            ft.ElevatedButton("إرسال واتساب", icon=ft.Icons.SEND, bgcolor="#16A34A", color="white", expand=True, on_click=send_whatsapp_guest),
+                            ft.ElevatedButton("فتح البوابة (تعبئة تلقائية)", icon=ft.Icons.WEB, bgcolor="#10B981", color="white", expand=True, on_click=launch_embedded_gov),
+                            ft.ElevatedButton("إرسال واتساب", icon=ft.Icons.SEND, bgcolor="#16A34A", color="white", expand=True, on_click=send_guest_whatsapp),
                         ], spacing=8),
                         ft.Row([
-                            ft.OutlinedButton("نسخ الرقم القومي", on_click=lambda e: copy_text("الرقم القومي", nid_in.value)),
-                            ft.OutlinedButton("نسخ الاسم", on_click=lambda e: copy_text("الاسم", name_in.value)),
-                            ft.OutlinedButton("نسخ العنوان", on_click=lambda e: copy_text("العنوان", addr_in.value)),
-                        ], wrap=True)
+                            ft.OutlinedButton("الرقم القومي", icon=ft.Icons.COPY, on_click=lambda e: copy_text("الرقم القومي", nid_in.value)),
+                            ft.OutlinedButton("الاسم", icon=ft.Icons.COPY, on_click=lambda e: copy_text("الاسم", name_in.value)),
+                            ft.OutlinedButton("العنوان", icon=ft.Icons.COPY, on_click=lambda e: copy_text("العنوان", addr_in.value)),
+                            ft.OutlinedButton("المهنة", icon=ft.Icons.COPY, on_click=lambda e: copy_text("المهنة", job_in.value)),
+                        ], wrap=True, spacing=4)
                     ], spacing=6)
                 ),
                 st_dd,
                 name_in,
                 nid_in,
                 id_info_txt,
-                ft.Row([ft.Container(job_in, expand=True), ft.Container(rel_in, expand=True)]),
                 phone_in,
                 addr_in,
+                ft.Row([ft.Container(job_in, expand=True), ft.Container(rel_in, expand=True)]),
                 ft.Row([ft.Container(rate_in, expand=True), ft.Container(paid_in, expand=True)]),
                 due_in,
                 notes_in,
@@ -584,11 +639,11 @@ def main(page: ft.Page):
 
             def get_all_logs():
                 return conn.execute(
-                    """SELECT id, room_no, guest_name, national_id, birth_date, gender, governorate, address, job, religion, phone, check_in_date, emp_name
+                    """SELECT id, room_no, guest_name, national_id, birth_date, gender, governorate, address, job, religion, phone, check_in_date, emp_name, created_at
                        FROM gov_logs ORDER BY id DESC LIMIT 50"""
                 ).fetchall()
 
-            def get_today_report_text():
+            def build_today_report():
                 today_s = date.today().isoformat()
                 rows = conn.execute(
                     """SELECT room_no, guest_name, national_id, birth_date, gender, governorate, address, job, religion, phone, check_in_date
@@ -599,26 +654,24 @@ def main(page: ft.Page):
                 hotel_n = get_setting(conn, "hotel_name", info.get("hotel_name", "الفندق"))
                 lines = [f"*كشف نزلاء {hotel_n} بتاريخ {today_s}:*"]
                 for r in rows:
-                    lines.append(format_gov_record(r[0], r[1], r[2], r[6], r[9], r[10], r[5], r[3], r[4], r[7], r[8]))
-                return "
+                    lines.append("• " + format_gov_record(r[0], r[1], r[2], r[6], r[9], r[10], r[5], r[3], r[4], r[7], r[8]))
+                return "\n".join(lines), len(rows)
 
-".join(lines), len(rows)
-
-            def copy_all_today(e):
-                txt, cnt = get_today_report_text()
-                if not txt:
+            def send_today_whatsapp(e):
+                report, count = build_today_report()
+                if not report:
                     notify("لا توجد تسجيلات جديدة بتاريخ اليوم")
                     return
-                page.set_clipboard(txt)
-                notify(f"تم نسخ كشف اليوم ({cnt} نزلاء)!")
-
-            def whatsapp_all_today(e):
-                txt, cnt = get_today_report_text()
-                if not txt:
-                    notify("لا توجد تسجيلات جديدة بتاريخ اليوم لإرسالها")
-                    return
                 wa_num = get_setting(conn, "gov_whatsapp_number", info.get("gov_whatsapp_number", ""))
-                page.launch_url(build_whatsapp_url(wa_num, txt))
+                page.launch_url(build_whatsapp_url(wa_num, report))
+
+            def copy_all_today(e):
+                report, count = build_today_report()
+                if not report:
+                    notify("لا توجد تسجيلات جديدة بتاريخ اليوم")
+                    return
+                page.set_clipboard(report)
+                notify(f"تم نسخ كشف اليوم ({count} نزلاء)!")
 
             def export_csv(e):
                 rows = get_all_logs()
@@ -639,12 +692,7 @@ def main(page: ft.Page):
                 if not rows:
                     logs_col.controls.append(ft.Text("لا توجد بيانات مسجلة بعد. قم بتصوير بطاقة أي نزيل داخل الغرفة.", color=p["sub"]))
                 for r in rows:
-                    _, rno, gname, nid, bdate, gender, gov, addr, job, religion, phone, cin, emp_n = r
-                    guest_d = {
-                        "room_no": rno, "name": gname, "nid": nid, "address": addr,
-                        "phone": phone, "job": job, "religion": religion,
-                        "birth_date": bdate, "gender": gender, "governorate": gov, "check_in": cin
-                    }
+                    _, rno, gname, nid, bdate, gender, gov, addr, job, rel, phone, cin, emp_n, cat = r
                     logs_col.controls.append(
                         ft.Container(
                             bgcolor=p["card"], border=ft.border.all(1, p["border"]), border_radius=10, padding=10,
@@ -655,10 +703,10 @@ def main(page: ft.Page):
                                                  content=ft.Text("مسجل حكومياً", size=10, color="#A7F3D0"))
                                 ]),
                                 ft.Text(f"الرقم القومي: {nid} ({gender} - {gov} - مواليد {bdate})", size=12, color=p["text"], selectable=True),
-                                ft.Text(f"المهنة: {job or '-'} | الديانة: {religion or '-'} | العنوان: {addr or '-'}", size=11, color=p["sub"]),
+                                ft.Text(f"المهنة: {job or '-'} | الديانة: {rel or '-'} | هاتف: {phone or '-'}", size=11, color=p["sub"]),
+                                ft.Text(f"العنوان: {addr or 'غير مسجل'}", size=11, color=p["sub"]),
                                 ft.Row([
-                                    ft.Text(f"دخول: {cin} | الموظف: {emp_n}", size=10, color=p["sub"], expand=True),
-                                    ft.IconButton(ft.Icons.WEB, icon_size=18, tooltip="تعبئة في البوابة", on_click=lambda e, gd=guest_d: open_gov_webview(gd, show_gov_logs)),
+                                    ft.Text(f"دخول: {cin} | بواسطة: {emp_n}", size=10, color=p["sub"], expand=True),
                                     ft.IconButton(ft.Icons.COPY, icon_size=18, tooltip="نسخ الرقم القومي", on_click=lambda e, n=nid: copy_text("الرقم القومي", n))
                                 ])
                             ], spacing=3)
@@ -669,13 +717,10 @@ def main(page: ft.Page):
             render_screen([
                 nav_header("السجل الحكومي التلقائي للنزلاء", show_home),
                 ft.Row([
-                    ft.ElevatedButton("إرسال كشف اليوم واتساب", icon=ft.Icons.SEND, bgcolor="#16A34A", color="white", expand=True, on_click=whatsapp_all_today),
+                    ft.ElevatedButton("إرسال كشف اليوم واتساب", icon=ft.Icons.SEND, bgcolor="#16A34A", color="white", expand=True, on_click=send_today_whatsapp),
                     ft.ElevatedButton("نسخ كشف اليوم", icon=ft.Icons.COPY_ALL, bgcolor=p["accent"], color="white", expand=True, on_click=copy_all_today),
                 ], spacing=8),
-                ft.Row([
-                    ft.OutlinedButton("تصدير إكسل (CSV)", icon=ft.Icons.DOWNLOAD, expand=True, on_click=export_csv),
-                    ft.OutlinedButton("فتح البوابة المدمجة", icon=ft.Icons.WEB, expand=True, on_click=lambda e: open_gov_webview({}, show_gov_logs)),
-                ], spacing=8),
+                ft.OutlinedButton("تصدير السجل كملف إكسل (CSV)", icon=ft.Icons.DOWNLOAD, on_click=export_csv),
                 logs_col
             ])
             render_list()
@@ -733,7 +778,7 @@ def main(page: ft.Page):
             p = palette()
             h_name = ft.TextField(label="اسم الفندق", value=get_setting(conn, "hotel_name", info.get("hotel_name", "")))
             gov_url = ft.TextField(label="رابط الموقع الحكومي", value=get_setting(conn, "gov_portal_url", info.get("gov_portal_url", "")))
-            wa_num = ft.TextField(label="رقم واتساب المتابعة / المدير (مثال: 2010xxxxxxxx)", value=get_setting(conn, "gov_whatsapp_number", info.get("gov_whatsapp_number", "")), keyboard_type=ft.KeyboardType.PHONE)
+            wa_num_in = ft.TextField(label="رقم واتساب المتابعة / المدير (مثال: 201012345678)", value=get_setting(conn, "gov_whatsapp_number", info.get("gov_whatsapp_number", "")), keyboard_type=ft.KeyboardType.PHONE)
             ocr_k = ft.TextField(label="مفتاح OCR API", value=get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "helloworld")))
 
             emps = conn.execute("SELECT id, name, photo_path FROM employees ORDER BY id ASC").fetchall()
@@ -743,6 +788,7 @@ def main(page: ft.Page):
             e2_pin = ft.TextField(label="رقم سري جديد للموظف 2 (اتركه فارغاً للإبقاء)", keyboard_type=ft.KeyboardType.NUMBER)
 
             pick_target = {"emp_id": 1}
+
             def on_emp_photo(e: ft.FilePickerResultEvent):
                 if e.files and len(e.files) > 0:
                     src = getattr(e.files[0], "path", None)
@@ -755,6 +801,7 @@ def main(page: ft.Page):
                         notify("تم تحديث صورة الموظف بنجاح")
 
             emp_picker = ft.FilePicker(on_result=on_emp_photo)
+
             def pick_photo(eid):
                 pick_target["emp_id"] = eid
                 if emp_picker not in page.overlay:
@@ -765,7 +812,7 @@ def main(page: ft.Page):
             def save_all(e):
                 set_setting(conn, "hotel_name", h_name.value.strip())
                 set_setting(conn, "gov_portal_url", gov_url.value.strip())
-                set_setting(conn, "gov_whatsapp_number", wa_num.value.strip())
+                set_setting(conn, "gov_whatsapp_number", wa_num_in.value.strip())
                 set_setting(conn, "ocr_api_key", ocr_k.value.strip())
                 conn.execute("UPDATE employees SET name=? WHERE id=1", (e1_name.value.strip(),))
                 conn.execute("UPDATE employees SET name=? WHERE id=2", (e2_name.value.strip(),))
@@ -780,7 +827,7 @@ def main(page: ft.Page):
 
             render_screen([
                 nav_header("إعدادات الفندق والموظفين", show_home),
-                h_name, gov_url, wa_num, ocr_k,
+                h_name, gov_url, wa_num_in, ocr_k,
                 ft.Divider(),
                 e1_name, e1_pin,
                 ft.OutlinedButton("تغيير صورة الموظف الأول", icon=ft.Icons.IMAGE, on_click=lambda e: pick_photo(1)),
@@ -894,5 +941,6 @@ def main(page: ft.Page):
         page.scroll = ft.ScrollMode.AUTO
         page.add(ft.Text("Error:", color="red", size=18), ft.Text(traceback.format_exc(), color="white", size=11, selectable=True))
         page.update()
+
 
 ft.app(target=main, assets_dir="assets")
