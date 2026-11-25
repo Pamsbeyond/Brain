@@ -28,20 +28,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install "flet==0.28.3" flet-webview certifi
 
-      - name: Ensure certifi in pyproject.toml
-        run: |
-          python -c '
-          import os
-          if os.path.exists("pyproject.toml"):
-              with open("pyproject.toml", "r", encoding="utf-8") as f:
-                  txt = f.read()
-              if "certifi" not in txt:
-                  txt = txt.replace(""flet==0.28.3",", ""flet==0.28.3",
-    "certifi",")
-                  with open("pyproject.toml", "w", encoding="utf-8") as f:
-                      f.write(txt)
-          '
-
       - name: Build APK
         run: |
           flet build apk --arch armeabi-v7a arm64-v8a --verbose
