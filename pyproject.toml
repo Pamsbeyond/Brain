@@ -21,9 +21,9 @@ path = "."
 package = "com.hotel.manager.app"
 min_sdk_version = 23
 target_sdk_version = 34
-permission = [
-    "android.permission.INTERNET",
-    "android.permission.CAMERA",
-    "android.permission.READ_EXTERNAL_STORAGE",
-    "android.permission.WRITE_EXTERNAL_STORAGE"
-]
+
+[tool.flet.android.permission]
+"android.permission.INTERNET" = true
+"android.permission.CAMERA" = true
+"android.permission.READ_EXTERNAL_STORAGE" = true
+"android.permission.WRITE_EXTERNAL_STORAGE" = true
