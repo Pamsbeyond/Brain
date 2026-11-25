@@ -10,14 +10,15 @@ except Exception:
         nid = re.sub(r"\D", "", str(nid))
         if len(nid) != 14:
             return None
-        c = "19" if nid[0] == "2" else ("20" if nid[0] == "3" else None)
+        c = "19" if nid.startswith("2") else ("20" if nid.startswith("3") else None)
         if not c:
             return None
+        gender_digit = int(nid[12:13])
         return {
             "nid": nid,
             "birth_date": f"{c}{nid[1:3]}-{nid[3:5]}-{nid[5:7]}",
             "governorate": "مصر",
-            "gender": "ذكر" if int(nid[12]) % 2 == 1 else "أنثى"
+            "gender": "ذكر" if gender_digit % 2 == 1 else "أنثى"
         }
     def extract_id_from_image(image_path, api_key="helloworld"):
         return {"ok": False, "text": "", "nid": "", "name": "", "address": ""}
@@ -153,13 +154,15 @@ def init_db():
             pass
 
     info = load_info()
-    if conn.execute("SELECT COUNT(*) FROM employees").fetchone()[0] == 0:
+    emp_count, = conn.execute("SELECT COUNT(*) FROM employees").fetchone()
+    if emp_count == 0:
         conn.execute("INSERT INTO employees (id, name, pin_hash, photo_path) VALUES (1, ?, ?, '')",
                      (info.get("emp1_name", "الموظف الأول"), hash_pw("1111")))
         conn.execute("INSERT INTO employees (id, name, pin_hash, photo_path) VALUES (2, ?, ?, '')",
                      (info.get("emp2_name", "الموظف الثاني"), hash_pw("2222")))
 
-    if conn.execute("SELECT COUNT(*) FROM rooms").fetchone()[0] == 0:
+    room_count, = conn.execute("SELECT COUNT(*) FROM rooms").fetchone()
+    if room_count == 0:
         total = int(info.get("total_rooms", 38))
         perm = int(info.get("permanent_rooms", 20))
         for r in range(1, total + 1):
@@ -184,7 +187,10 @@ def init_db():
 
 def get_setting(conn, key, default=""):
     row = conn.execute("SELECT v FROM settings WHERE k=?", (key,)).fetchone()
-    return row[0] if row else default
+    if row:
+        val, = row
+        return val
+    return default
 
 
 def set_setting(conn, key, val):
@@ -203,7 +209,7 @@ def main(page: ft.Page):
         }
 
         def apply_page_props():
-            page.title = get_setting(conn, "hotel_name", info.get("hotel_name", "إدارة الفندق"))
+            page.title = str(get_setting(conn, "hotel_name", info.get("hotel_name", "إدارة الفندق")))
             page.rtl = True
             page.theme_mode = ft.ThemeMode.LIGHT if state["theme"] == "light" else ft.ThemeMode.DARK
 
@@ -252,6 +258,3 @@ def main(page: ft.Page):
             b_date = parsed.get("birth_date", "")
             gender = parsed.get("gender", "")
             gov = parsed.get("governorate", "")
-            emp_n = state["active_emp"]["name"] if state["active_emp"] else "موظف"
-
-            exists = conn.execute(
