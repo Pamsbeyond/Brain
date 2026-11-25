@@ -5,8 +5,7 @@ description = "تطبيق إدارة الفندق الصغير (38 غرفة) ب�
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = [
-    "flet>=0.24.0",
-    "flet-webview>=0.1.0",
+    "flet==0.28.3",
 ]
 
 [tool.flet]
@@ -22,3 +21,9 @@ path = "."
 package = "com.hotel.manager.app"
 min_sdk_version = 23
 target_sdk_version = 34
+permission = [
+    "android.permission.INTERNET",
+    "android.permission.CAMERA",
+    "android.permission.READ_EXTERNAL_STORAGE",
+    "android.permission.WRITE_EXTERNAL_STORAGE"
+]
