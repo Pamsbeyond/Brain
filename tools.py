@@ -45,7 +45,7 @@ def _call_ocr(image_path: str, api_key: str):
         "language": "ara",
         "isOverlayRequired": "false"
     }).encode("utf-8")
-    req = urllib.request.Request("https://ocr.space", data=data)
+    req = urllib.request.Request("https://api.ocr.space/parse/image", data=data)
     with urllib.request.urlopen(req, timeout=20) as resp:
         res = json.loads(resp.read().decode("utf-8"))
     parsed = res.get("ParsedResults", [])
@@ -126,8 +126,8 @@ def build_whatsapp_url(phone_number: str, message_text: str):
         clean_phone = "2" + clean_phone
     encoded_msg = urllib.parse.quote(message_text)
     if clean_phone:
-        return f"https://wa.me{clean_phone}?text={encoded_msg}"
-    return f"https://wa.me?text={encoded_msg}"
+        return f"https://wa.me/{clean_phone}?text={encoded_msg}"
+    return f"https://wa.me/?text={encoded_msg}"
 
 def build_autofill_js(guest_data: dict):
     payload = json.dumps(guest_data, ensure_ascii=False)
