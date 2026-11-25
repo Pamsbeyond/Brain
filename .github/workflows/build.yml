@@ -1,32 +1,40 @@
-name: Build Hotel Manager APK
+name: Build Android APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ "main", "master" ]
   workflow_dispatch:
 
 jobs:
-  build:
+  build-apk:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-      - uses: actions/setup-java@v4
+          python-version: "3.11"
+
+      - name: Set up Java (JDK 17)
+        uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
-      - name: Accept Android Licenses
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Install Flet and dependencies
         run: |
-          mkdir -p ~/Android/Sdk/licenses
-          echo "24333f8a63b6825ea9c5514f83c2829b004d1fee" > ~/Android/Sdk/licenses/android-sdk-license
-          echo "84831b9409646a918e30573bab4c9c91346d8abd" > ~/Android/Sdk/licenses/android-sdk-preview-license
+          python -m pip install --upgrade pip
+          pip install "flet==0.28.3"
+
       - name: Build APK
         run: |
-          pip install -r requirements.txt
-          flet build apk --yes --verbose
-      - uses: actions/upload-artifact@v4
+          flet build apk --verbose
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
         with:
           name: hotel-manager-apk
           path: build/apk/*.apk
