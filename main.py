@@ -1,3 +1,9 @@
+import sys, types
+if "certifi" not in sys.modules:
+    _c = types.ModuleType("certifi")
+    _c.where = lambda: ""
+    sys.modules["certifi"] = _c
+
 import flet as ft
 import json, sqlite3, hashlib, os, traceback, shutil, csv
 from datetime import datetime, date, timedelta
