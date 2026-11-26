@@ -1,7 +1,7 @@
 [project]
 name = "hotel-mini-manager"
 version = "1.0.0"
-description = "تطبيق إدارة الفندق الصغير (38 غرفة) بموظفين اثنين مع السجل الحكومي التلقائي"
+description = "تطبيق إدارة الفندق الصغير (38 غرفة)"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = [
@@ -9,7 +9,6 @@ dependencies = [
     "flet-webview",
     "certifi",
 ]
-
 
 [tool.flet]
 org = "com.hotel.manager"
