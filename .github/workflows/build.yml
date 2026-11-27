@@ -46,10 +46,13 @@ jobs:
                   in_shifted = True
               if "hash_pw =" in l:
                   in_shifted = False
-              if i >= 660 and "except Exception:" in l:
-                  out = out[:i]
+                            if i >= 660 and "except Exception:" in l:
+                  out.append("    except Exception:\n")
+                  out.append("        import traceback\n")
+                  out.append("        page.add(ft.Text(traceback.format_exc(), color='red'))\n")
                   out.append("ft.app(target=main)\n")
                   break
+
               if in_shifted and l.startswith("    "):
                   out.append(l[4:])
               else:
