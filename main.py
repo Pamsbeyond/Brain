@@ -57,10 +57,10 @@ def get_storage_dir():
 
 
 
- def get_db_path():
+def get_db_path():
         return os.path.join(get_storage_dir(), "hotel_manager.db")
 
-    def load_info():
+def load_info():
         base_dir = os.path.dirname(os.path.abspath(__file__))
         for p in [os.path.join(base_dir, "client_info.json"), os.path.join(base_dir, "assets", "client_info.json")]:
             if os.path.exists(p):
