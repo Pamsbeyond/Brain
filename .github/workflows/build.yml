@@ -34,6 +34,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install "flet==0.25.2"
 
+      - name: Test Python Code
+        run: |
+          python -c "import py_compile; py_compile.compile('main.py', doraise=True); py_compile.compile('tools.py', doraise=True)"
+
       - name: Build APK
         run: |
           flet build apk --verbose
