@@ -19,6 +19,6 @@ path = "."
 
 [tool.flet.android]
 package = "com.hotel.manager.app"
-min_sdk_version = 21
-target_sdk_version = 33
+min_sdk_version = 24
+target_sdk_version = 34
 split_per_abi = false
