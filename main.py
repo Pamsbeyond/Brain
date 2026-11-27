@@ -56,10 +56,14 @@ try:
             return f"https://wa.me/?text={encoded_msg}"
 
     def get_storage_dir():
-        storage = os.getenv("FLET_APP_STORAGE_DATA")
-        if storage and os.path.exists(storage):
-            return storage
-        return os.path.dirname(os.path.abspath(__file__))
+    for env_key in ["FLET_APP_STORAGE_DATA", "ANDROID_PRIVATE", "HOME"]:
+        val = os.getenv(env_key)
+        if val and os.path.exists(val):
+            return val
+    fallback = os.path.join(os.path.expanduser("~"), "hotel_data")
+    os.makedirs(fallback, exist_ok=True)
+    return fallback
+
 
     def get_db_path():
         return os.path.join(get_storage_dir(), "hotel_manager.db")
