@@ -41,11 +41,15 @@ jobs:
           lines = open("main.py", encoding="utf-8").readlines()
           out = []
           in_shifted = False
-          for l in lines:
+          for i, l in enumerate(lines):
               if "def get_db_path():" in l:
                   in_shifted = True
               if "hash_pw =" in l:
                   in_shifted = False
+              if i >= 660 and "except Exception:" in l:
+                  out = out[:i]
+                  out.append("ft.app(target=main)\n")
+                  break
               if in_shifted and l.startswith("    "):
                   out.append(l[4:])
               else:
@@ -54,6 +58,7 @@ jobs:
           py_compile.compile("main.py", doraise=True)
           py_compile.compile("tools.py", doraise=True)
           '
+
 
 
       - name: Build APK
