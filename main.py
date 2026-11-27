@@ -674,15 +674,15 @@ try:
 
             show_login()
 
-        except Exception:
-            err = traceback.format_exc()
-            log_crash(err)
-            page.clean()
-            page.add(ft.Text(f"حدث خطأ في التطبيق:
-{err}", color="red", selectable=True))
-            page.update()
+            except Exception:
+        err_msg = traceback.format_exc()
+        page.clean()
+        page.add(ft.Text("App Error: " + err_msg, color="red", selectable=True))
+        page.update()
 
-    ft.app(target=main)
+
+ft.app(target=main)
+
 
 except Exception:
     log_crash(traceback.format_exc())
