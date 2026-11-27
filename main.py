@@ -5,55 +5,45 @@ if "certifi" not in sys.modules:
     _c.where = lambda: ""
     sys.modules["certifi"] = _c
 
-def log_crash(err_text):
-    for path in ["/sdcard/Download/hotel_crash.txt", os.path.join(os.path.expanduser("~"), "hotel_crash.txt")]:
-        try:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(err_text)
-            break
-        except Exception:
-            pass
+import flet as ft
+import json, sqlite3, hashlib, shutil, csv
+from datetime import datetime, date, timedelta
 
 try:
-    import flet as ft
-    import json, sqlite3, hashlib, shutil, csv
-    from datetime import datetime, date, timedelta
-
-    try:
-        from tools import parse_egyptian_id, extract_id_from_image, extract_id_back_from_image, format_gov_record, build_whatsapp_url
-    except Exception:
-        import urllib.parse, re
-        def parse_egyptian_id(nid):
-            nid = re.sub(r"\D", "", str(nid))
-            if len(nid) != 14:
-                return None
-            c = "19" if nid.startswith("2") else ("20" if nid.startswith("3") else None)
-            if not c:
-                return None
-            gender_digit = int(nid[12:13])
-            return {
-                "nid": nid,
-                "birth_date": f"{c}{nid[1:3]}-{nid[3:5]}-{nid[5:7]}",
-                "governorate": "مصر",
-                "gender": "ذكر" if gender_digit % 2 == 1 else "أنثى"
-            }
-        def extract_id_from_image(image_path, api_key="helloworld"):
-            return {"ok": False, "text": "", "nid": "", "name": "", "address": ""}
-        def extract_id_back_from_image(image_path, api_key="helloworld"):
-            return {"ok": False, "job": "", "religion": ""}
-        def format_gov_record(room_no, guest_name, nid, address, phone, check_in, gov_name="", birth_date="", gender="", job="", religion=""):
-            return (
-                f"غرفة: {room_no} | الاسم: {guest_name} | الرقم القومي: {nid} | "
-                f"الميلاد: {birth_date} | النوع: {gender} | المحافظة: {gov_name} | "
-                f"العنوان: {address} | المهنة: {job} | الديانة: {religion} | "
-                f"الهاتف: {phone} | الدخول: {check_in}"
-            )
-        def build_whatsapp_url(phone_number, message_text):
-            clean_phone = re.sub(r"\D", "", str(phone_number))
-            encoded_msg = urllib.parse.quote(message_text)
-            if clean_phone:
-                return f"https://wa.me/{clean_phone}?text={encoded_msg}"
-            return f"https://wa.me/?text={encoded_msg}"
+    from tools import parse_egyptian_id, extract_id_from_image, extract_id_back_from_image, format_gov_record, build_whatsapp_url
+except Exception:
+    import urllib.parse, re
+    def parse_egyptian_id(nid):
+        nid = re.sub(r"\D", "", str(nid))
+        if len(nid) != 14:
+            return None
+        c = "19" if nid.startswith("2") else ("20" if nid.startswith("3") else None)
+        if not c:
+            return None
+        gender_digit = int(nid[12:13])
+        return {
+            "nid": nid,
+            "birth_date": f"{c}{nid[1:3]}-{nid[3:5]}-{nid[5:7]}",
+            "governorate": "مصر",
+            "gender": "ذكر" if gender_digit % 2 == 1 else "أنثى"
+        }
+    def extract_id_from_image(image_path, api_key="helloworld"):
+        return {"ok": False, "text": "", "nid": "", "name": "", "address": ""}
+    def extract_id_back_from_image(image_path, api_key="helloworld"):
+        return {"ok": False, "job": "", "religion": ""}
+    def format_gov_record(room_no, guest_name, nid, address, phone, check_in, gov_name="", birth_date="", gender="", job="", religion=""):
+        return (
+            f"غرفة: {room_no} | الاسم: {guest_name} | الرقم القومي: {nid} | "
+            f"الميلاد: {birth_date} | النوع: {gender} | المحافظة: {gov_name} | "
+            f"العنوان: {address} | المهنة: {job} | الديانة: {religion} | "
+            f"الهاتف: {phone} | الدخول: {check_in}"
+        )
+    def build_whatsapp_url(phone_number, message_text):
+        clean_phone = re.sub(r"\D", "", str(phone_number))
+        encoded_msg = urllib.parse.quote(message_text)
+        if clean_phone:
+            return f"https://wa.me/{clean_phone}?text={encoded_msg}"
+        return f"https://wa.me/?text={encoded_msg}"
 
 def get_storage_dir():
     for env_key in ["FLET_APP_STORAGE_DATA", "ANDROID_PRIVATE", "HOME"]:
@@ -66,7 +56,8 @@ def get_storage_dir():
 
 
 
-    def get_db_path():
+
+ def get_db_path():
         return os.path.join(get_storage_dir(), "hotel_manager.db")
 
     def load_info():
