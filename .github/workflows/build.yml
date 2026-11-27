@@ -44,19 +44,17 @@ jobs:
           for l in lines:
               if "def get_db_path():" in l:
                   in_shifted = True
+              if "hash_pw =" in l:
+                  in_shifted = False
               if in_shifted and l.startswith("    "):
                   out.append(l[4:])
               else:
                   out.append(l)
           open("main.py", "w", encoding="utf-8").writelines(out)
-          try:
-              py_compile.compile("main.py", doraise=True)
-              py_compile.compile("tools.py", doraise=True)
-          except Exception as e:
-              for idx, line in enumerate(out[70:95], 71):
-                  print(f"{idx}: {repr(line)}")
-              raise e
+          py_compile.compile("main.py", doraise=True)
+          py_compile.compile("tools.py", doraise=True)
           '
+
 
       - name: Build APK
         run: |
