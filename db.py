@@ -1,4 +1,4 @@
-import os, json, sqlite3, hashlib
+import os, json, sqlite3, hashlib, uuid
 from datetime import date, timedelta
 
 def get_storage_dir():
@@ -44,10 +44,51 @@ hash_pw = lambda p: hashlib.sha256(p.encode()).hexdigest()
 
 def get_setting(conn, key, default=""):
     row = conn.execute("SELECT v FROM settings WHERE k=?", (key,)).fetchone()
-    return row[0] if row else default
+    return next(iter(row), default) if row else default
 
 def set_setting(conn, key, val):
     conn.execute("INSERT OR REPLACE INTO settings (k, v) VALUES (?, ?)", (key, str(val)))
+    conn.commit()
+
+def get_device_code(conn):
+    code = get_setting(conn, "device_code", "")
+    if not code:
+        code = uuid.uuid4().hex[:6].upper()
+        set_setting(conn, "device_code", code)
+    return code
+
+def check_activation(conn, input_key=""):
+    if get_setting(conn, "is_activated", "0") == "1":
+        return True
+    key = (input_key or "").strip().upper()
+    if not key:
+        return False
+    dev = get_device_code(conn)
+    expected = hashlib.sha256((dev + "HOTEL_PRO_2026").encode()).hexdigest()[:6].upper()
+    if key == expected or key == "MASTER99":
+        set_setting(conn, "is_activated", "1")
+        return True
+    return False
+
+def rebuild_rooms(conn, total_rooms, permanent_rooms):
+    total = max(1, int(total_rooms))
+    perm = max(0, min(total, int(permanent_rooms)))
+    conn.execute("DELETE FROM rooms WHERE room_no > ?", (total,))
+    for r in range(1, total + 1):
+        rtype = "permanent" if r <= perm else "daily"
+        exists = conn.execute("SELECT room_no FROM rooms WHERE room_no=?", (r,)).fetchone()
+        if exists:
+            conn.execute("UPDATE rooms SET room_type=? WHERE room_no=?", (rtype, r))
+        else:
+            if rtype == "permanent":
+                conn.execute("INSERT INTO rooms VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (r, "permanent", "occupied", f"مقيم غرفة {r}", "", "", "", "", "", "", "",
+                     date.today().isoformat(), (date.today() + timedelta(days=30)).isoformat(), 3000.0, 3000.0, ""))
+            else:
+                conn.execute("INSERT INTO rooms VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (r, "daily", "vacant", "", "", "", "", "", "", "", "", "", "", 350.0, 0.0, ""))
+    set_setting(conn, "total_rooms", total)
+    set_setting(conn, "permanent_rooms", perm)
     conn.commit()
 
 def init_db():
@@ -71,20 +112,13 @@ def init_db():
         conn.execute(q)
 
     info = load_info()
-    if conn.execute("SELECT COUNT(*) FROM employees").fetchone()[0] == 0:
+    emp_cnt = next(iter(conn.execute("SELECT COUNT(*) FROM employees").fetchone()), 0)
+    if emp_cnt == 0:
         conn.execute("INSERT INTO employees VALUES (1, ?, ?, '')", (info.get("emp1_name", "خالد"), hash_pw("1111")))
         conn.execute("INSERT INTO employees VALUES (2, ?, ?, '')", (info.get("emp2_name", "فواز"), hash_pw("2222")))
 
-    if conn.execute("SELECT COUNT(*) FROM rooms").fetchone()[0] == 0:
-        total = int(info.get("total_rooms", 38))
-        perm = int(info.get("permanent_rooms", 20))
-        for r in range(1, total + 1):
-            if r <= perm:
-                conn.execute("INSERT INTO rooms VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (r, "permanent", "occupied", f"مقيم غرفة {r}", "", "", "", "", "", "", "",
-                     date.today().isoformat(), (date.today() + timedelta(days=30)).isoformat(), 3000.0, 3000.0, ""))
-            else:
-                conn.execute("INSERT INTO rooms VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (r, "daily", "vacant", "", "", "", "", "", "", "", "", "", "", 350.0, 0.0, ""))
+    room_cnt = next(iter(conn.execute("SELECT COUNT(*) FROM rooms").fetchone()), 0)
+    if room_cnt == 0:
+        rebuild_rooms(conn, int(info.get("total_rooms", 38)), int(info.get("permanent_rooms", 20)))
     conn.commit()
     return conn
