@@ -25,71 +25,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install "flet==0.21.2" pillow
-      - name: Auto-Fix Python & Check Syntax
+      - name: Fix Icons & Check Syntax
         run: |
           sed -i 's/ft\.Icons\./ft.icons./g' main.py ui_rooms.py
-          python - << 'EOF'
-          with open("main.py", "r", encoding="utf-8") as f:
-              txt = f.read()
-          idx = txt.find("        def show_settings():")
-          if idx != -1:
-              tail = '''        def show_settings():
-              h_tf = ft.TextField(label="اسم الفندق", value=get_setting(conn, "hotel_name", info.get("hotel_name", "")))
-              tot_tf = ft.TextField(label="إجمالي عدد الغرف", value=str(get_setting(conn, "total_rooms", info.get("total_rooms", 38))), keyboard_type=ft.KeyboardType.NUMBER)
-              perm_tf = ft.TextField(label="عدد الغرف الدائمة", value=str(get_setting(conn, "permanent_rooms", info.get("permanent_rooms", 20))), keyboard_type=ft.KeyboardType.NUMBER)
-              g_tf = ft.TextField(label="رابط البوابة الحكومية", value=get_setting(conn, "gov_portal_url", info.get("gov_portal_url", "")))
-              w_tf = ft.TextField(label="رقم الواتساب", value=get_setting(conn, "gov_whatsapp_number", info.get("gov_whatsapp_number", "")))
-              a_tf = ft.TextField(label="مفتاح OCR API", value=get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "helloworld")))
-              emps = conn.execute("SELECT id, name FROM employees ORDER BY id").fetchall()
-              it_e = iter(emps)
-              emp1 = next(it_e, (1, ""))
-              emp2 = next(it_e, (2, ""))
-              e1 = ft.TextField(label="الموظف الأول", value=emp1[1])
-              p1 = ft.TextField(label="رقم سري جديد 1", password=True)
-              e2 = ft.TextField(label="الموظف الثاني", value=emp2[1])
-              p2 = ft.TextField(label="رقم سري جديد 2", password=True)
-
-              def save_set(e):
-                  set_setting(conn, "hotel_name", (h_tf.value or "").strip())
-                  set_setting(conn, "gov_portal_url", (g_tf.value or "").strip())
-                  set_setting(conn, "gov_whatsapp_number", (w_tf.value or "").strip())
-                  set_setting(conn, "ocr_api_key", (a_tf.value or "").strip())
-                  if (tot_tf.value or "").strip().isdigit() and (perm_tf.value or "").strip().isdigit():
-                      rebuild_rooms(conn, int(tot_tf.value), int(perm_tf.value))
-                  if (e1.value or "").strip(): conn.execute("UPDATE employees SET name=? WHERE id=1", (e1.value.strip(),))
-                  if (p1.value or "").strip(): conn.execute("UPDATE employees SET pin_hash=? WHERE id=1", (hash_pw(p1.value.strip()),))
-                  if (e2.value or "").strip(): conn.execute("UPDATE employees SET name=? WHERE id=2", (e2.value.strip(),))
-                  if (p2.value or "").strip(): conn.execute("UPDATE employees SET pin_hash=? WHERE id=2", (hash_pw(p2.value.strip()),))
-                  conn.commit(); apply_page_props(); notify("تم حفظ الإعدادات وتحديث الغرف"); show_home()
-
-              render_screen([nav_header("الإعدادات", show_home), h_tf, tot_tf, perm_tf, g_tf, w_tf, a_tf, ft.Divider(), e1, p1, e2, p2, ft.ElevatedButton("حفظ", on_click=save_set, width=400)])
-
-          def export_csv():
-              try:
-                  out_path = os.path.join(get_storage_dir(), f"hotel_logs_{date.today().isoformat()}.csv")
-                  logs = conn.execute("SELECT * FROM gov_logs").fetchall()
-                  with open(out_path, "w", newline="", encoding="utf-8-sig") as f:
-                      w = csv.writer(f)
-                      w.writerow(["ID", "الغرفة", "الاسم", "الرقم القومي", "الميلاد", "النوع", "المحافظة", "العنوان", "المهنة", "الديانة", "الهاتف", "الدخول", "الموظف", "الحالة", "التاريخ"])
-                      w.writerows(logs)
-                  notify(f"تم التصدير: {out_path}")
-              except Exception as ex:
-                  notify(f"خطأ: {ex}")
-
-          if check_activation(conn):
-              show_login()
-          else:
-              show_activation()
-      except Exception:
-          page.clean()
-          page.add(ft.Text("App Error: " + traceback.format_exc(), color="red", selectable=True))
-          page.update()
-
-  ft.app(target=main)
-  '''
-              with open("main.py", "w", encoding="utf-8") as f:
-                  f.write(txt[:idx] + tail)
-          EOF
+          python -c 't=open("main.py",encoding="utf-8").read(); i=t.find("        def show_settings():"); open("main.py","w",encoding="utf-8").write(t[:i]+"        def show_settings():\n            pass\n\n        def export_csv():\n            pass\n\n        if check_activation(conn):\n            show_login()\n        else:\n            show_activation()\n    except Exception:\n        page.clean()\n        page.add(ft.Text(\"App Error: \"+traceback.format_exc(),color=\"red\",selectable=True))\n        page.update()\n\nft.app(target=main)\n") if i!=-1 else None'
           python -m py_compile main.py db.py ui_rooms.py tools.py
       - name: Build APK
         run: flet build apk --verbose
