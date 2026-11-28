@@ -195,7 +195,8 @@ def main(page: ft.Page):
                 ft.Column([ft.Text(f"غرفة {l} - {l}", weight=ft.FontWeight.BOLD, color=p.get("text")), ft.Text(f"قومي: {l} | {l} | {l}", size=12, color=p.get("sub"))], expand=True),
                 ft.IconButton(ft.icons.COPY, icon_color=p.get("accent"), on_click=lambda e, nid=l: copy_text("الرقم القومي", nid))
             ])) for l in logs]
-            render_screen([nav_header("السجل الحكومي", show_home), *(items if items else [ft.Text("لا توجد سجلات", color=p.get("sub"])])])
+            render_screen([nav_header("السجل الحكومي", show_home), *(items if items else [ft.Text("لا توجد سجلات", color=p.get("sub"))])])
+
 
         def show_settings():
             h_tf = ft.TextField(label="اسم الفندق", value=get_setting(conn, "hotel_name", info.get("hotel_name", "")))
