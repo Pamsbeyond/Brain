@@ -214,7 +214,7 @@ def main(page: ft.Page):
             e2 = ft.TextField(label="الموظف الثاني", value=emp2)
             p2 = ft.TextField(label="رقم سري جديد 2", password=True)
 
-            def save_set(e):
+         def save_set(e):
                 set_setting(conn, "hotel_name", (h_tf.value or "").strip())
                 set_setting(conn, "gov_portal_url", (g_tf.value or "").strip())
                 set_setting(conn, "gov_whatsapp_number", (w_tf.value or "").strip())
@@ -226,3 +226,27 @@ def main(page: ft.Page):
                 if (e2.value or "").strip(): conn.execute("UPDATE employees SET name=? WHERE id=2", (e2.value.strip(),))
                 if (p2.value or "").strip(): conn.execute("UPDATE employees SET pin_hash=? WHERE id=2", (hash_pw(p2.value.strip()),))
                 conn.commit(); apply_page_props(); notify("تم حفظ الإعدادات وتحديث الغرف"); show_home()
+            render_screen([nav_header("الإعدادات", show_home), h_tf, tot_tf, perm_tf, g_tf, w_tf, a_tf, ft.Divider(), e1, p1, e2, p2, ft.ElevatedButton("حفظ", on_click=save_set, width=400)])
+
+          def export_csv():
+            try:
+                out_path = os.path.join(get_storage_dir(), f"hotel_logs_{date.today().isoformat()}.csv")
+                logs = conn.execute("SELECT * FROM gov_logs").fetchall()
+                with open(out_path, "w", newline="", encoding="utf-8-sig") as f:
+                    w = csv.writer(f)
+                    w.writerow(["ID", "الغرفة", "الاسم", "الرقم القومي", "الميلاد", "النوع", "المحافظة", "العنوان", "المهنة", "الديانة", "الهاتف", "الدخول", "الموظف", "الحالة", "التاريخ"])
+                    w.writerows(logs)
+                notify(f"تم التصدير: {out_path}")
+            except Exception as ex:
+                notify(f"خطأ: {ex}")
+
+        if check_activation(conn):
+            show_login()
+        else:
+            show_activation()
+    except Exception:
+        page.clean()
+        page.add(ft.Text("App Error: " + traceback.format_exc(), color="red", selectable=True))
+        page.update()
+
+ft.app(target=main)
