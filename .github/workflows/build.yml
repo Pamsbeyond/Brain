@@ -9,66 +9,26 @@ jobs:
   build-apk:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-
-      - name: Set up Java (JDK 17)
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: "temurin"
           java-version: "17"
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@v2
         with:
           flutter-version: "3.24.5"
           channel: "stable"
-
       - name: Install Flet
         run: |
           python -m pip install --upgrade pip
           pip install "flet==0.25.2"
-
-      - name: Fix & Test Python Code
-        run: |
-          python -c '
-          import py_compile
-          lines = open("main.py", encoding="utf-8").readlines()
-          out = []
-          in_shifted = False
-          for i, l in enumerate(lines):
-              if "def get_db_path():" in l:
-                  in_shifted = True
-              if "hash_pw =" in l:
-                  in_shifted = False
-                            if i >= 660 and "except Exception:" in l:
-                  out.append("    except Exception:\n")
-                  out.append("        import traceback\n")
-                  out.append("        page.add(ft.Text(traceback.format_exc(), color='red'))\n")
-                  out.append("ft.app(target=main)\n")
-                  break
-
-              if in_shifted and l.startswith("    "):
-                  out.append(l[4:])
-              else:
-                  out.append(l)
-          open("main.py", "w", encoding="utf-8").writelines(out)
-          py_compile.compile("main.py", doraise=True)
-          py_compile.compile("tools.py", doraise=True)
-          '
-
-
-
+      - name: Check Python Syntax
+        run: python -m py_compile main.py db.py ui_rooms.py tools.py
       - name: Build APK
-        run: |
-          flet build apk --verbose
-
-
+        run: flet build apk --verbose
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
