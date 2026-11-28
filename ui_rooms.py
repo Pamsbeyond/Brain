@@ -12,26 +12,29 @@ except Exception:
     build_whatsapp_url = lambda p, m: "https://wa.me"
 
 def open_room_screen(page, conn, info, state, p, notify, copy_text, render_screen, nav_header, show_home, room_no):
-    r = conn.execute("SELECT * FROM rooms WHERE room_no=?", (room_no,)).fetchone()
-    status_dd = ft.Dropdown(label="حالة الغرفة", value=r[2], options=[
+    r = conn.execute("SELECT room_type, status, guest_name, national_id, phone, address, job, religion, check_in_date, rate, paid, notes FROM rooms WHERE room_no=?", (room_no,)).fetchone()
+    r_type, r_status, r_name, r_nid, r_phone, r_addr, r_job, r_rel, r_checkin, r_rate, r_paid, r_notes = r
+
+    status_dd = ft.Dropdown(label="حالة الغرفة", value=r_status, options=[
         ft.dropdown.Option("vacant", "شاغرة"),
         ft.dropdown.Option("occupied", "مشغولة"),
         ft.dropdown.Option("cleaning", "تنظيف / صيانة"),
     ])
-    name_tf = ft.TextField(label="اسم النزيل", value=r[3] or "", expand=True)
-    nid_tf = ft.TextField(label="الرقم القومي (14 رقم)", value=r[4] or "", keyboard_type=ft.KeyboardType.NUMBER, expand=True)
-    phone_tf = ft.TextField(label="رقم الهاتف", value=r[5] or "", keyboard_type=ft.KeyboardType.PHONE, expand=True)
-    addr_tf = ft.TextField(label="العنوان", value=r[6] or "", expand=True)
-    job_tf = ft.TextField(label="المهنة", value=r[7] or "", expand=True)
-    rel_tf = ft.TextField(label="الديانة", value=r[8] or "", expand=True)
-    rate_tf = ft.TextField(label="سعر الإقامة", value=str(r[13] or 0), keyboard_type=ft.KeyboardType.NUMBER, expand=True)
+    name_tf = ft.TextField(label="اسم النزيل", value=r_name or "", expand=True)
+    nid_tf = ft.TextField(label="الرقم القومي (14 رقم)", value=r_nid or "", keyboard_type=ft.KeyboardType.NUMBER, expand=True)
+    phone_tf = ft.TextField(label="رقم الهاتف", value=r_phone or "", keyboard_type=ft.KeyboardType.PHONE, expand=True)
+    addr_tf = ft.TextField(label="العنوان", value=r_addr or "", expand=True)
+    job_tf = ft.TextField(label="المهنة", value=r_job or "", expand=True)
+    rel_tf = ft.TextField(label="الديانة", value=r_rel or "", expand=True)
+    rate_tf = ft.TextField(label="سعر الإقامة", value=str(r_rate or 0), keyboard_type=ft.KeyboardType.NUMBER, expand=True)
     paid_tf = ft.TextField(label="المدفوع الآن", value="0", keyboard_type=ft.KeyboardType.NUMBER, expand=True)
-    notes_tf = ft.TextField(label="ملاحظات", value=r[15] or "")
+    notes_tf = ft.TextField(label="ملاحظات", value=r_notes or "")
 
     def on_ocr_front(e: ft.FilePickerResultEvent):
         if not e.files: return
         notify("جاري قراءة وجه البطاقة...")
-        res = extract_id_from_image(e.files[0].path, get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "helloworld")))
+        f_obj = next(iter(e.files))
+        res = extract_id_from_image(f_obj.path, get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "helloworld")))
         if res.get("ok"):
             nid_tf.value = res.get("nid") or nid_tf.value
             name_tf.value = res.get("name") or name_tf.value
@@ -44,7 +47,8 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
     def on_ocr_back(e: ft.FilePickerResultEvent):
         if not e.files: return
         notify("جاري قراءة ظهر البطاقة...")
-        res = extract_id_back_from_image(e.files[0].path, get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "helloworld")))
+        f_obj = next(iter(e.files))
+        res = extract_id_back_from_image(f_obj.path, get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "helloworld")))
         if res.get("ok"):
             job_tf.value = res.get("job") or job_tf.value
             rel_tf.value = res.get("religion") or rel_tf.value
@@ -63,8 +67,8 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
         except ValueError:
             notify("أدخل أرقاماً صحيحة للمبالغ")
             return
-        total_paid = 0 if status_dd.value == "vacant" else (r[14] or 0) + new_paid
-        checkin = "" if status_dd.value == "vacant" else (r[11] or date.today().isoformat())
+        total_paid = 0 if status_dd.value == "vacant" else (r_paid or 0) + new_paid
+        checkin = "" if status_dd.value == "vacant" else (r_checkin or date.today().isoformat())
         nid_clean = (nid_tf.value or "").strip()
         name_clean = (name_tf.value or "").strip()
 
@@ -76,7 +80,7 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
 
         if new_paid > 0:
             conn.execute("INSERT INTO transactions (emp_name, kind, amount, room_no, note, created_at) VALUES (?,?,?,?,?,?)",
-                (state["active_emp"], "income", new_paid, room_no, f"غرفة {room_no} - {name_clean}", datetime.now().strftime("%Y-%m-%d %H:%M")))
+                (state.get("active_emp"), "income", new_paid, room_no, f"غرفة {room_no} - {name_clean}", datetime.now().strftime("%Y-%m-%d %H:%M")))
 
         if status_dd.value == "occupied" and len(nid_clean) == 14:
             parsed = parse_egyptian_id(nid_clean) or {}
@@ -84,7 +88,7 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
                 address, job, religion, phone, check_in_date, emp_name, synced_status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (room_no, name_clean, nid_clean, parsed.get("birth_date", ""), parsed.get("gender", ""),
                  parsed.get("governorate", ""), (addr_tf.value or "").strip(), (job_tf.value or "").strip(),
-                 (rel_tf.value or "").strip(), (phone_tf.value or "").strip(), checkin, state["active_emp"] or "",
+                 (rel_tf.value or "").strip(), (phone_tf.value or "").strip(), checkin, state.get("active_emp") or "",
                  "مسجل تلقائياً", datetime.now().strftime("%Y-%m-%d %H:%M")))
         conn.commit()
         notify("تم الحفظ بنجاح")
@@ -102,11 +106,11 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
     def rec_txt():
         parsed = parse_egyptian_id(nid_tf.value) or {}
         return format_gov_record(room_no, name_tf.value, nid_tf.value, addr_tf.value, phone_tf.value,
-            r[11] or date.today().isoformat(), parsed.get("governorate", ""), parsed.get("birth_date", ""),
+            r_checkin or date.today().isoformat(), parsed.get("governorate", ""), parsed.get("birth_date", ""),
             parsed.get("gender", ""), job_tf.value, rel_tf.value)
 
     render_screen([
-        nav_header(f"غرفة {room_no} ({'دائم' if r[1]=='permanent' else 'يومي'})", show_home),
+        nav_header(f"غرفة {room_no} ({'دائم' if r_type=='permanent' else 'يومي'})", show_home),
         ft.Row([
             ft.ElevatedButton("وجه البطاقة", icon=ft.Icons.CAMERA_ALT, on_click=lambda e: fp_front.pick_files(allow_multiple=False), expand=True),
             ft.ElevatedButton("ظهر البطاقة", icon=ft.Icons.FLIP_CAMERA_ANDROID, on_click=lambda e: fp_back.pick_files(allow_multiple=False), expand=True),
@@ -117,7 +121,7 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
         ft.Row([phone_tf, ft.IconButton(ft.Icons.COPY, on_click=lambda e: copy_text("الهاتف", phone_tf.value))]),
         ft.Row([addr_tf, ft.IconButton(ft.Icons.COPY, on_click=lambda e: copy_text("العنوان", addr_tf.value))]),
         ft.Row([job_tf, rel_tf]),
-        ft.Text(f"المدفوع سابقاً: {r[14] or 0} ج.م", color=p["accent"], weight=ft.FontWeight.BOLD),
+        ft.Text(f"المدفوع سابقاً: {r_paid or 0} ج.م", color=p.get("accent"), weight=ft.FontWeight.BOLD),
         ft.Row([rate_tf, paid_tf]),
         notes_tf,
         ft.Row([
