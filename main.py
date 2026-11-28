@@ -217,3 +217,12 @@ def main(page: ft.Page):
             def save_set(e):
                 set_setting(conn, "hotel_name", (h_tf.value or "").strip())
                 set_setting(conn, "gov_portal_url", (g_tf.value or "").strip())
+                set_setting(conn, "gov_whatsapp_number", (w_tf.value or "").strip())
+                set_setting(conn, "ocr_api_key", (a_tf.value or "").strip())
+                if (tot_tf.value or "").strip().isdigit() and (perm_tf.value or "").strip().isdigit():
+                    rebuild_rooms(conn, int(tot_tf.value), int(perm_tf.value))
+                if (e1.value or "").strip(): conn.execute("UPDATE employees SET name=? WHERE id=1", (e1.value.strip(),))
+                if (p1.value or "").strip(): conn.execute("UPDATE employees SET pin_hash=? WHERE id=1", (hash_pw(p1.value.strip()),))
+                if (e2.value or "").strip(): conn.execute("UPDATE employees SET name=? WHERE id=2", (e2.value.strip(),))
+                if (p2.value or "").strip(): conn.execute("UPDATE employees SET pin_hash=? WHERE id=2", (hash_pw(p2.value.strip()),))
+                conn.commit(); apply_page_props(); notify("تم حفظ الإعدادات وتحديث الغرف"); show_home()
