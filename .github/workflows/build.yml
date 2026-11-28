@@ -25,10 +25,21 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install "flet==0.21.2" pillow
-      - name: Fix Icons & Check Syntax
+      - name: Fix Icons & Tuples & Build Script
         run: |
           sed -i 's/ft\.Icons\./ft.icons./g' main.py ui_rooms.py
-          python -c 't=open("main.py",encoding="utf-8").read(); i=t.find("        def show_settings():"); open("main.py","w",encoding="utf-8").write(t[:i]+"        def show_settings():\n            pass\n\n        def export_csv():\n            pass\n\n        if check_activation(conn):\n            show_login()\n        else:\n            show_activation()\n    except Exception:\n        page.clean()\n        page.add(ft.Text(\"App Error: \"+traceback.format_exc(),color=\"red\",selectable=True))\n        page.update()\n\nft.app(target=main)\n") if i!=-1 else None'
+          sed -i 's/Option(str(e), e)/Option(str(e[0]), e[1])/g' main.py
+          sed -i 's/value=str(first_emp)/value=str(first_emp[0])/g' main.py
+          sed -i 's/str(x) == e.control.value/str(x[0]) == e.control.value/g' main.py
+          sed -i 's/== sel.get("data")/== sel.get("data")[2]/g' main.py
+          sed -i 's/"active_emp": sel.get("data")/"active_emp": sel.get("data")[1]/g' main.py
+          sed -i 's/r == state.get("filter")/r[2] == state.get("filter")/g' main.py
+          sed -i "s/t=='income'/t[1]=='income'/g" main.py
+          sed -i 's/t=="income"/t[1]=="income"/g' main.py
+          sed -i 's/{t} ج.م | {t} ({t})/{t[2]} ج.م | {t[3]} ({t[0]})/g' main.py
+          sed -i 's/غرفة {l} - {l}/غرفة {l[0]} - {l[1]}/g' main.py
+          sed -i 's/قومي: {l} | {l} | {l}/قومي: {l[2]} | {l[3]} | {l[4]}/g' main.py
+          sed -i 's/nid=l:/nid=l[2]:/g' main.py
           python -m py_compile main.py db.py ui_rooms.py tools.py
       - name: Build APK
         run: flet build apk --verbose
