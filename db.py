@@ -2,13 +2,25 @@ import os, json, sqlite3, hashlib
 from datetime import date, timedelta
 
 def get_storage_dir():
-    for env_key in ["FLET_APP_STORAGE_DATA", "ANDROID_PRIVATE", "HOME"]:
-        val = os.getenv(env_key)
-        if val and os.path.exists(val):
-            return val
-    fallback = os.path.join(os.path.expanduser("~"), "hotel_data")
-    os.makedirs(fallback, exist_ok=True)
-    return fallback
+    candidates = [
+        os.getenv("FLET_APP_STORAGE_DATA"),
+        os.getenv("ANDROID_PRIVATE"),
+        "/data/user/0/com.hotel.manager.app/files",
+        "/data/data/com.hotel.manager.app/files",
+        os.path.dirname(os.path.abspath(__file__))
+    ]
+    for path in candidates:
+        if path:
+            try:
+                os.makedirs(path, exist_ok=True)
+                test_file = os.path.join(path, ".w")
+                with open(test_file, "w") as f:
+                    f.write("1")
+                os.remove(test_file)
+                return path
+            except Exception:
+                continue
+    return "/tmp"
 
 def get_db_path():
     return os.path.join(get_storage_dir(), "hotel_manager.db")
