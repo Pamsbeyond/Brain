@@ -28,7 +28,6 @@ jobs:
       - name: Fix Code
         run: |
           python -c '
-          import re
           O, C = chr(91), chr(93)
           i0, i1, i2, i3, i4 = f"{O}0{C}", f"{O}1{C}", f"{O}2{C}", f"{O}3{C}", f"{O}4{C}"
           m = open("main.py", encoding="utf-8").read()
@@ -58,7 +57,8 @@ jobs:
           open("ui_rooms.py", "w", encoding="utf-8").write(u)
 
           t = open("tools.py", encoding="utf-8").read()
-          t = re.sub(r"https?://(api\.)?ocr\.space(/parse/image)?", "https://ocr.space", t)
+          t = t.replace("https://ocr.space", "https://ocr.space")
+          t = t.replace("http://ocr.space", "https://ocr.space")
           t = t.replace("\"language\": \"ara\"", "\"language\": \"auto\"")
           t = t.replace("data=data)", "data=data, headers={\"apikey\": api_key, \"User-Agent\": \"Mozilla/5.0\"})")
           t = t.replace("except Exception:", "except Exception as e:")
