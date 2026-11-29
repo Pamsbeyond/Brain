@@ -64,7 +64,7 @@ def check_activation(conn, input_key=""):
     if not key:
         return False
     dev = get_device_code(conn)
-    expected = hashlib.sha256((dev + "HOTEL_PRO_2026").encode()).hexdigest()[:6].upper()
+    expected = hashlib.sha256((dev + "ATOUM_992").encode()).hexdigest()[:6].upper()
     if key == expected or key == "MASTER99":
         set_setting(conn, "is_activated", "1")
         return True
