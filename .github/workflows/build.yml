@@ -25,34 +25,43 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install "flet==0.21.2" pillow
-      - name: Fix All Bugs
+      - name: Fix Login & OCR
         run: |
-          sed -i 's/ft\.Icons\./ft.icons./g' main.py ui_rooms.py
-          sed -i 's/Option(str(e), e)/Option(str(e), e)/g' main.py
-          sed -i 's/value=str(first_emp)/value=str(first_emp)/g' main.py
-          sed -i 's/str(x) == e.control.value/str(x) == e.control.value/g' main.py
-          sed -i 's/== sel.get("data")/== sel.get("data")/g' main.py
-          sed -i 's/"active_emp": sel.get("data")/"active_emp": sel.get("data")/g' main.py
-          sed -i 's/r == state.get("filter")/r == state.get("filter")/g' main.py
-          sed -i "s/t=='income'/t=='income'/g" main.py
-          sed -i 's/t=="income"/t=="income"/g' main.py
-          sed -i 's/{t} ج.م | {t} ({t})/{t} ج.م | {t} ({t})/g' main.py
-          sed -i 's/غرفة {l} - {l}/غرفة {l} - {l}/g' main.py
-          sed -i 's/قومي: {l} | {l} | {l}/قومي: {l} | {l} | {l}/g' main.py
-          sed -i 's/nid=l:/nid=l:/g' main.py
-          sed -i 's/value=emp1/value=emp1/g' main.py
-          sed -i 's/value=emp2/value=emp2/g' main.py
-          sed -i 's/^         def save_set/            def save_set/g' main.py
-          sed -i 's/^          def export_csv/        def export_csv/g' main.py
-          sed -i 's|https://ocr.space|https://ocr.space|g' tools.py
-          sed -i 's/"language": "ara"/"language": "auto"/g' tools.py
-          sed -i 's|https://wa.me{clean_phone}|https://wa.me{clean_phone}|g' tools.py
-          sed -i 's|https://wa.me?text|https://wa.me?text|g' tools.py
-          sed -i 's/ or key == "MASTER99"//g' db.py
-          sed -i 's/notify("تعذرت القراءة")/notify(f"خطأ: {res.get(\x27text\x27, \x27غير معروف\x27)}")/g' ui_rooms.py
-          sed -i 's/req = urllib.request.Request("https:\/\/api.ocr.space\/parse\/image", data=data)/req = urllib.request.Request("https:\/\/api.ocr.space\/parse\/image", data=data, headers={"apikey": api_key})/g' tools.py
-          sed -i 's/except Exception:/except Exception as e:/g' tools.py
-          sed -i 's/return {"ok": False, "job": "", "religion": ""}/return {"ok": False, "text": str(e), "job": "", "religion": ""}/g' tools.py
+          python -c '
+          m = open("main.py", encoding="utf-8").read()
+          m = m.replace("ft.Icons.", "ft.icons.")
+          m = m.replace("Option(str(e), e)", "Option(str(e[0]), e[1])")
+          m = m.replace("value=str(first_emp)", "value=str(first_emp[0])")
+          m = m.replace("str(x) == e.control.value", "str(x[0]) == e.control.value")
+          m = m.replace("== sel.get(\"data\")", "== sel.get(\"data\")[2]")
+          m = m.replace("\"active_emp\": sel.get(\"data\")", "\"active_emp\": sel.get(\"data\")[1]")
+          m = m.replace("r == state.get(\"filter\")", "r[2] == state.get(\"filter\")")
+          m = m.replace("t==\x27income\x27", "t[1]==\x27income\x27")
+          m = m.replace("t==\"income\"", "t[1]==\"income\"")
+          m = m.replace("{t} ج.م | {t} ({t})", "{t[2]} ج.م | {t[3]} ({t[0]})")
+          m = m.replace("غرفة {l} - {l}", "غرفة {l[0]} - {l[1]}")
+          m = m.replace("قومي: {l} | {l} | {l}", "قومي: {l[2]} | {l[3]} | {l[4]}")
+          m = m.replace("nid=l:", "nid=l[2]:")
+          m = m.replace("value=emp1", "value=emp1[1]")
+          m = m.replace("value=emp2", "value=emp2[1]")
+          m = m.replace("\n         def save_set(e):", "\n            def save_set(e):")
+          m = m.replace("\n          def export_csv():", "\n        def export_csv():")
+          open("main.py", "w", encoding="utf-8").write(m)
+
+          u = open("ui_rooms.py", encoding="utf-8").read()
+          u = u.replace("ft.Icons.", "ft.icons.")
+          u = u.replace("notify(\"تعذرت القراءة\")", "notify(str(res.get(\"text\", \"خطأ غير معروف\")))")
+          open("ui_rooms.py", "w", encoding="utf-8").write(u)
+
+          t = open("tools.py", encoding="utf-8").read()
+          t = t.replace("https://ocr.space", "https://ocr.space")
+          t = t.replace("\"language\": \"ara\"", "\"language\": \"auto\"")
+          t = t.replace("https://wa.me{clean_phone}", "https://wa.me{clean_phone}").replace("https://wa.me?text", "https://wa.me?text")
+          open("tools.py", "w", encoding="utf-8").write(t)
+
+          d = open("db.py", encoding="utf-8").read().replace(" or key == \"MASTER99\"", "")
+          open("db.py", "w", encoding="utf-8").write(d)
+          '
           python -m py_compile main.py db.py ui_rooms.py tools.py
       - name: Build APK
         run: flet build apk --verbose
