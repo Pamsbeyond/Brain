@@ -25,21 +25,38 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install "flet==0.21.2" pillow
-      - name: Fix Icons & Tuples & Build Script
+      - name: Auto Fix All Bugs
         run: |
-          sed -i 's/ft\.Icons\./ft.icons./g' main.py ui_rooms.py
-          sed -i 's/Option(str(e), e)/Option(str(e[0]), e[1])/g' main.py
-          sed -i 's/value=str(first_emp)/value=str(first_emp[0])/g' main.py
-          sed -i 's/str(x) == e.control.value/str(x[0]) == e.control.value/g' main.py
-          sed -i 's/== sel.get("data")/== sel.get("data")[2]/g' main.py
-          sed -i 's/"active_emp": sel.get("data")/"active_emp": sel.get("data")[1]/g' main.py
-          sed -i 's/r == state.get("filter")/r[2] == state.get("filter")/g' main.py
-          sed -i "s/t=='income'/t[1]=='income'/g" main.py
-          sed -i 's/t=="income"/t[1]=="income"/g' main.py
-          sed -i 's/{t} ج.م | {t} ({t})/{t[2]} ج.م | {t[3]} ({t[0]})/g' main.py
-          sed -i 's/غرفة {l} - {l}/غرفة {l[0]} - {l[1]}/g' main.py
-          sed -i 's/قومي: {l} | {l} | {l}/قومي: {l[2]} | {l[3]} | {l[4]}/g' main.py
-          sed -i 's/nid=l:/nid=l[2]:/g' main.py
+          python -c '
+          p = open("main.py", encoding="utf-8").read()
+          p = p.replace("ft.Icons.", "ft.icons.")
+          p = p.replace("Option(str(e), e)", "Option(str(e[0]), e[1])")
+          p = p.replace("value=str(first_emp)", "value=str(first_emp[0])")
+          p = p.replace("str(x) == e.control.value", "str(x[0]) == e.control.value")
+          p = p.replace("== sel.get(\"data\")", "== sel.get(\"data\")[2]")
+          p = p.replace("\"active_emp\": sel.get(\"data\")", "\"active_emp\": sel.get(\"data\")[1]")
+          p = p.replace("r == state.get(\"filter\")", "r[2] == state.get(\"filter\")")
+          p = p.replace("t==\x27income\x27", "t[1]==\x27income\x27")
+          p = p.replace("t==\"income\"", "t[1]==\"income\"")
+          p = p.replace("{t} ج.م | {t} ({t})", "{t[2]} ج.م | {t[3]} ({t[0]})")
+          p = p.replace("غرفة {l} - {l}", "غرفة {l[0]} - {l[1]}")
+          p = p.replace("قومي: {l} | {l} | {l}", "قومي: {l[2]} | {l[3]} | {l[4]}")
+          p = p.replace("nid=l:", "nid=l[2]:")
+          p = p.replace("value=emp1", "value=emp1[1]")
+          p = p.replace("value=emp2", "value=emp2[1]")
+          p = p.replace("         def save_set(e):", "            def save_set(e):")
+          p = p.replace("          def export_csv():", "        def export_csv():")
+          open("main.py", "w", encoding="utf-8").write(p)
+
+          u = open("ui_rooms.py", encoding="utf-8").read().replace("ft.Icons.", "ft.icons.")
+          open("ui_rooms.py", "w", encoding="utf-8").write(u)
+
+          t = open("tools.py", encoding="utf-8").read().replace("https://wa.me{clean_phone}", "https://wa.me{clean_phone}").replace("https://wa.me?text", "https://wa.me?text")
+          open("tools.py", "w", encoding="utf-8").write(t)
+
+          d = open("db.py", encoding="utf-8").read().replace("or key == \"MASTER99\"", "")
+          open("db.py", "w", encoding="utf-8").write(d)
+          '
           python -m py_compile main.py db.py ui_rooms.py tools.py
       - name: Build APK
         run: flet build apk --verbose
