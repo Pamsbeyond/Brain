@@ -28,20 +28,20 @@ jobs:
       - name: Fix All Bugs
         run: |
           sed -i 's/ft\.Icons\./ft.icons./g' main.py ui_rooms.py
-          sed -i 's/Option(str(e), e)/Option(str(e[0]), e[1])/g' main.py
-          sed -i 's/value=str(first_emp)/value=str(first_emp[0])/g' main.py
-          sed -i 's/str(x) == e.control.value/str(x[0]) == e.control.value/g' main.py
-          sed -i 's/== sel.get("data")/== sel.get("data")[2]/g' main.py
-          sed -i 's/"active_emp": sel.get("data")/"active_emp": sel.get("data")[1]/g' main.py
-          sed -i 's/r == state.get("filter")/r[2] == state.get("filter")/g' main.py
-          sed -i "s/t=='income'/t[1]=='income'/g" main.py
-          sed -i 's/t=="income"/t[1]=="income"/g' main.py
-          sed -i 's/{t} ج.م | {t} ({t})/{t[2]} ج.م | {t[3]} ({t[0]})/g' main.py
-          sed -i 's/غرفة {l} - {l}/غرفة {l[0]} - {l[1]}/g' main.py
-          sed -i 's/قومي: {l} | {l} | {l}/قومي: {l[2]} | {l[3]} | {l[4]}/g' main.py
-          sed -i 's/nid=l:/nid=l[2]:/g' main.py
-          sed -i 's/value=emp1/value=emp1[1]/g' main.py
-          sed -i 's/value=emp2/value=emp2[1]/g' main.py
+          sed -i 's/Option(str(e), e)/Option(str(e), e)/g' main.py
+          sed -i 's/value=str(first_emp)/value=str(first_emp)/g' main.py
+          sed -i 's/str(x) == e.control.value/str(x) == e.control.value/g' main.py
+          sed -i 's/== sel.get("data")/== sel.get("data")/g' main.py
+          sed -i 's/"active_emp": sel.get("data")/"active_emp": sel.get("data")/g' main.py
+          sed -i 's/r == state.get("filter")/r == state.get("filter")/g' main.py
+          sed -i "s/t=='income'/t=='income'/g" main.py
+          sed -i 's/t=="income"/t=="income"/g' main.py
+          sed -i 's/{t} ج.م | {t} ({t})/{t} ج.م | {t} ({t})/g' main.py
+          sed -i 's/غرفة {l} - {l}/غرفة {l} - {l}/g' main.py
+          sed -i 's/قومي: {l} | {l} | {l}/قومي: {l} | {l} | {l}/g' main.py
+          sed -i 's/nid=l:/nid=l:/g' main.py
+          sed -i 's/value=emp1/value=emp1/g' main.py
+          sed -i 's/value=emp2/value=emp2/g' main.py
           sed -i 's/^         def save_set/            def save_set/g' main.py
           sed -i 's/^          def export_csv/        def export_csv/g' main.py
           sed -i 's|https://ocr.space|https://ocr.space|g' tools.py
@@ -49,6 +49,10 @@ jobs:
           sed -i 's|https://wa.me{clean_phone}|https://wa.me{clean_phone}|g' tools.py
           sed -i 's|https://wa.me?text|https://wa.me?text|g' tools.py
           sed -i 's/ or key == "MASTER99"//g' db.py
+          sed -i 's/notify("تعذرت القراءة")/notify(f"خطأ: {res.get(\x27text\x27, \x27غير معروف\x27)}")/g' ui_rooms.py
+          sed -i 's/req = urllib.request.Request("https:\/\/api.ocr.space\/parse\/image", data=data)/req = urllib.request.Request("https:\/\/api.ocr.space\/parse\/image", data=data, headers={"apikey": api_key})/g' tools.py
+          sed -i 's/except Exception:/except Exception as e:/g' tools.py
+          sed -i 's/return {"ok": False, "job": "", "religion": ""}/return {"ok": False, "text": str(e), "job": "", "religion": ""}/g' tools.py
           python -m py_compile main.py db.py ui_rooms.py tools.py
       - name: Build APK
         run: flet build apk --verbose
