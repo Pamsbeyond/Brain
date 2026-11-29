@@ -57,14 +57,16 @@ jobs:
           open("ui_rooms.py", "w", encoding="utf-8").write(u)
 
           t = open("tools.py", encoding="utf-8").read()
-          t = t.replace("https://ocr.space", "https://ocr.space")
-          t = t.replace("http://ocr.space", "https://ocr.space")
+          t = t.replace("ocr.space", "api.ocr.space/parse/image")
+          t = t.replace("api.api.", "api.")
+          t = t.replace("/parse/image/parse/image", "/parse/image")
           t = t.replace("\"language\": \"ara\"", "\"language\": \"auto\"")
           t = t.replace("data=data)", "data=data, headers={\"apikey\": api_key, \"User-Agent\": \"Mozilla/5.0\"})")
           t = t.replace("except Exception:", "except Exception as e:")
           t = t.replace("return {\"ok\": False, \"job\": \"\", \"religion\": \"\"}", "return {\"ok\": False, \"text\": str(e), \"job\": \"\", \"religion\": \"\"}")
           t = t.replace("https://wa.me{clean_phone}", "https://wa.me{clean_phone}").replace("https://wa.me?text", "https://wa.me?text")
           open("tools.py", "w", encoding="utf-8").write(t)
+          print("OCR URL LINE:", [l for l in t.splitlines() if "ocr.space" in l])
 
           d = open("db.py", encoding="utf-8").read().replace(" or key == \"MASTER99\"", "")
           open("db.py", "w", encoding="utf-8").write(d)
