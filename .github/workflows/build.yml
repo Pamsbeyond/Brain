@@ -25,37 +25,41 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install "flet==0.21.2" pillow
-      - name: Fix Login & OCR
+      - name: Fix Code
         run: |
           python -c '
           m = open("main.py", encoding="utf-8").read()
           m = m.replace("ft.Icons.", "ft.icons.")
-          m = m.replace("Option(str(e), e)", "Option(str(e[0]), e[1])")
-          m = m.replace("value=str(first_emp)", "value=str(first_emp[0])")
-          m = m.replace("str(x) == e.control.value", "str(x[0]) == e.control.value")
-          m = m.replace("== sel.get(\"data\")", "== sel.get(\"data\")[2]")
-          m = m.replace("\"active_emp\": sel.get(\"data\")", "\"active_emp\": sel.get(\"data\")[1]")
-          m = m.replace("r == state.get(\"filter\")", "r[2] == state.get(\"filter\")")
-          m = m.replace("t==\x27income\x27", "t[1]==\x27income\x27")
-          m = m.replace("t==\"income\"", "t[1]==\"income\"")
-          m = m.replace("{t} ج.م | {t} ({t})", "{t[2]} ج.م | {t[3]} ({t[0]})")
-          m = m.replace("غرفة {l} - {l}", "غرفة {l[0]} - {l[1]}")
-          m = m.replace("قومي: {l} | {l} | {l}", "قومي: {l[2]} | {l[3]} | {l[4]}")
-          m = m.replace("nid=l:", "nid=l[2]:")
-          m = m.replace("value=emp1", "value=emp1[1]")
-          m = m.replace("value=emp2", "value=emp2[1]")
+          m = m.replace("Option(str(e), e)", "Option(str(e), e)")
+          m = m.replace("value=str(first_emp)", "value=str(first_emp)")
+          m = m.replace("str(x) == e.control.value", "str(x) == e.control.value")
+          m = m.replace("== sel.get(\"data\")", "== sel.get(\"data\")")
+          m = m.replace("\"active_emp\": sel.get(\"data\")", "\"active_emp\": sel.get(\"data\")")
+          m = m.replace("r == state.get(\"filter\")", "r == state.get(\"filter\")")
+          m = m.replace("t==\x27income\x27", "t==\x27income\x27")
+          m = m.replace("t==\"income\"", "t==\"income\"")
+          m = m.replace("{t} \u062c.\u0645 | {t} ({t})", "{t} \u062c.\u0645 | {t} ({t})")
+          m = m.replace("\u063a\u0631\u0641\u0629 {l} - {l}", "\u063a\u0631\u0641\u0629 {l} - {l}")
+          m = m.replace("\u0642\u0648\u0645\u064a: {l} | {l} | {l}", "\u0642\u0648\u0645\u064a: {l} | {l} | {l}")
+          m = m.replace("nid=l:", "nid=l:")
+          m = m.replace("value=emp1", "value=emp1")
+          m = m.replace("value=emp2", "value=emp2")
           m = m.replace("\n         def save_set(e):", "\n            def save_set(e):")
           m = m.replace("\n          def export_csv():", "\n        def export_csv():")
           open("main.py", "w", encoding="utf-8").write(m)
 
           u = open("ui_rooms.py", encoding="utf-8").read()
           u = u.replace("ft.Icons.", "ft.icons.")
-          u = u.replace("notify(\"تعذرت القراءة\")", "notify(str(res.get(\"text\", \"خطأ غير معروف\")))")
+          u = u.replace("\u062a\u0639\u0630\u0631\u062a \u0627\u0644\u0642\u0631\u0627\u0621\u0629", "ERR: {res.get(\x27text\x27, \x27unknown\x27)}")
+          u = u.replace("notify(\"ERR:", "notify(f\"ERR:")
           open("ui_rooms.py", "w", encoding="utf-8").write(u)
 
           t = open("tools.py", encoding="utf-8").read()
           t = t.replace("https://ocr.space", "https://ocr.space")
           t = t.replace("\"language\": \"ara\"", "\"language\": \"auto\"")
+          t = t.replace("req = urllib.request.Request(\"https://ocr.space\", data=data)", "req = urllib.request.Request(\"https://ocr.space\", data=data, headers={\"apikey\": api_key, \"User-Agent\": \"Mozilla/5.0\"})")
+          t = t.replace("except Exception:", "except Exception as e:")
+          t = t.replace("return {\"ok\": False, \"job\": \"\", \"religion\": \"\"}", "return {\"ok\": False, \"text\": str(e), \"job\": \"\", \"religion\": \"\"}")
           t = t.replace("https://wa.me{clean_phone}", "https://wa.me{clean_phone}").replace("https://wa.me?text", "https://wa.me?text")
           open("tools.py", "w", encoding="utf-8").write(t)
 
