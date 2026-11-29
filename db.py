@@ -37,7 +37,7 @@ def load_info():
     return {
         "hotel_name": "فندق اسبلنديد", "app_title": "نظام إدارة الفندق",
         "total_rooms": 38, "permanent_rooms": 20, "gov_portal_url": "https://digital.gov.eg",
-        "gov_whatsapp_number": "", "ocr_api_key": "helloworld", "emp1_name": "خالد", "emp2_name": "فواز"
+        "gov_whatsapp_number": "", "ocr_api_key": "K8559113771752988957", "emp1_name": "خالد", "emp2_name": "فواز"
     }
 
 hash_pw = lambda p: hashlib.sha256(p.encode()).hexdigest()
