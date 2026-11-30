@@ -25,12 +25,14 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install "flet==0.21.2" pillow
-      - name: Fix Code
+      - name: Build Full Features
         run: |
           python -c '
           O, C = chr(91), chr(93)
           i0, i1, i2, i3, i4 = f"{O}0{C}", f"{O}1{C}", f"{O}2{C}", f"{O}3{C}", f"{O}4{C}"
+
           m = open("main.py", encoding="utf-8").read()
+          m = m.replace("from datetime import datetime, date", "from datetime import datetime, date, timedelta")
           m = m.replace("ft.Icons.", "ft.icons.")
           m = m.replace("Option(str(e), e)", f"Option(str(e{i0}), e{i1})")
           m = m.replace("value=str(first_emp)", f"value=str(first_emp{i0})")
@@ -47,13 +49,18 @@ jobs:
           m = m.replace("value=emp1", f"value=emp1{i1}")
           m = m.replace("value=emp2", f"value=emp2{i1}")
           m = m.replace("\n         def save_set(e):", "\n            def save_set(e):")
-          m = m.replace("\n          def export_csv():", "\n        def export_csv():")
+          m = m.replace("\n          def export_csv():", "\n        def export_csv(days=0):")
+          m = m.replace("out_path = os.path.join(get_storage_dir(), f\"hotel_logs_{date.today().isoformat()}.csv\")", "dl = \"/storage/emulated/0/Download\" if os.path.exists(\"/storage/emulated/0/Download\") else get_storage_dir()\n                tag = f\"last_{days}d\" if days > 0 else \"all\"\n                out_path = os.path.join(dl, f\"hotel_{tag}_{date.today().isoformat()}.csv\")")
+          m = m.replace("logs = conn.execute(\"SELECT * FROM gov_logs\").fetchall()", "q = \"SELECT * FROM gov_logs\" if days == 0 else f\"SELECT * FROM gov_logs WHERE created_at >= \x27{(datetime.now() - timedelta(days=days)).strftime(\x27%Y-%m-%d\x27)}\x27\"\n                logs = conn.execute(q).fetchall()")
+          m = m.replace("render_screen([nav_header(\"\u0627\u0644\u0633\u062c\u0644 \u0627\u0644\u062d\u0643\u0648\u0645\u064a\", show_home),", "render_screen([nav_header(\"\u0627\u0644\u0633\u062c\u0644 \u0627\u0644\u062d\u0643\u0648\u0645\u064a\", show_home), ft.Row([ft.ElevatedButton(\"\u062a\u0642\u0631\u064a\u0631 \u0627\u0644\u064a\u0648\u0645\", on_click=lambda e: export_csv(1), expand=True), ft.ElevatedButton(\"\u0623\u0633\u0628\u0648\u0639\u064a (7 \u0623\u064a\u0627\u0645)\", on_click=lambda e: export_csv(7), expand=True), ft.ElevatedButton(\"\u0634\u0647\u0631\u064a\", on_click=lambda e: export_csv(30), expand=True)], spacing=6),")
           open("main.py", "w", encoding="utf-8").write(m)
 
           u = open("ui_rooms.py", encoding="utf-8").read()
           u = u.replace("ft.Icons.", "ft.icons.")
           u = u.replace("\u062a\u0639\u0630\u0631\u062a \u0627\u0644\u0642\u0631\u0627\u0621\u0629", "ERR: {res.get(\x27text\x27, \x27unknown\x27)}")
           u = u.replace("notify(\"ERR:", "notify(f\"ERR:")
+          u = u.replace("date.today().isoformat()", "datetime.now().strftime(\"%Y-%m-%d %I:%M %p\")")
+          u = u.replace("status=\x27cleaning\x27, guest_name=\x27\x27", "status=\x27cleaning\x27, notes=f\"\u062e\u0631\u0648\u062c: {datetime.now().strftime(\x27%Y-%m-%d %I:%M %p\x27)}\", guest_name=\x27\x27")
           open("ui_rooms.py", "w", encoding="utf-8").write(u)
 
           t = open("tools.py", encoding="utf-8").read()
@@ -66,7 +73,6 @@ jobs:
           t = t.replace("return {\"ok\": False, \"job\": \"\", \"religion\": \"\"}", "return {\"ok\": False, \"text\": str(e), \"job\": \"\", \"religion\": \"\"}")
           t = t.replace("https://wa.me{clean_phone}", "https://wa.me{clean_phone}").replace("https://wa.me?text", "https://wa.me?text")
           open("tools.py", "w", encoding="utf-8").write(t)
-          print("OCR URL LINE:", [l for l in t.splitlines() if "ocr.space" in l])
 
           d = open("db.py", encoding="utf-8").read().replace(" or key == \"MASTER99\"", "")
           open("db.py", "w", encoding="utf-8").write(d)
