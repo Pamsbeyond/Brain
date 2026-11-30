@@ -60,7 +60,7 @@ jobs:
           u = u.replace("\u062a\u0639\u0630\u0631\u062a \u0627\u0644\u0642\u0631\u0627\u0621\u0629", "ERR: {res.get(\x27text\x27, \x27unknown\x27)}")
           u = u.replace("notify(\"ERR:", "notify(f\"ERR:")
           u = u.replace("date.today().isoformat()", "datetime.now().strftime(\"%Y-%m-%d %I:%M %p\")")
-          u = u.replace("status=\x27cleaning\x27, guest_name=\x27\x27", "status=\x27cleaning\x27, notes=f\"\u062e\u0631\u0648\u062c: {datetime.now().strftime(\x27%Y-%m-%d %I:%M %p\x27)}\", guest_name=\x27\x27")
+          u = u.replace("paid=0, notes=\x27\x27 WHERE room_no=?\", (room_no,))", "paid=0, notes=? WHERE room_no=?\", (f\"\u062e\u0631\u0648\u062c: {datetime.now().strftime(\x27%Y-%m-%d %I:%M %p\x27)}\", room_no))")
           open("ui_rooms.py", "w", encoding="utf-8").write(u)
 
           t = open("tools.py", encoding="utf-8").read()
