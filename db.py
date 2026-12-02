@@ -25,6 +25,17 @@ def get_storage_dir():
 def get_db_path():
     return os.path.join(get_storage_dir(), "hotel_manager.db")
 
+def get_logo_path(conn=None):
+    if conn:
+        custom = get_setting(conn, "custom_logo_path", "")
+        if custom and os.path.exists(custom):
+            return custom
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    for p in [os.path.join(base_dir, "assets", "icon.png"), os.path.join(base_dir, "icon.png")]:
+        if os.path.exists(p):
+            return p
+    return ""
+
 def load_info():
     base_dir = os.path.dirname(os.path.abspath(__file__))
     for p in [os.path.join(base_dir, "client_info.json"), os.path.join(base_dir, "assets", "client_info.json")]:
@@ -37,14 +48,15 @@ def load_info():
     return {
         "hotel_name": "فندق اسبلنديد", "app_title": "نظام إدارة الفندق",
         "total_rooms": 38, "permanent_rooms": 20, "gov_portal_url": "https://digital.gov.eg",
-        "gov_whatsapp_number": "", "ocr_api_key": "K8559113771752988957", "emp1_name": "خالد", "emp2_name": "فواز"
+        "gov_whatsapp_number": "", "manager_whatsapp": "",
+        "ocr_api_key": "K8559113771752988957", "emp1_name": "خالد", "emp2_name": "فواز"
     }
 
 hash_pw = lambda p: hashlib.sha256(p.encode()).hexdigest()
 
 def get_setting(conn, key, default=""):
     row = conn.execute("SELECT v FROM settings WHERE k=?", (key,)).fetchone()
-    return next(iter(row), default) if row else default
+    return row[0] if row else default
 
 def set_setting(conn, key, val):
     conn.execute("INSERT OR REPLACE INTO settings (k, v) VALUES (?, ?)", (key, str(val)))
@@ -65,7 +77,7 @@ def check_activation(conn, input_key=""):
         return False
     dev = get_device_code(conn)
     expected = hashlib.sha256((dev + "ATOUM_992").encode()).hexdigest()[:6].upper()
-    if key == expected or key == "MASTER99":
+    if key == expected:
         set_setting(conn, "is_activated", "1")
         return True
     return False
@@ -81,12 +93,12 @@ def rebuild_rooms(conn, total_rooms, permanent_rooms):
             conn.execute("UPDATE rooms SET room_type=? WHERE room_no=?", (rtype, r))
         else:
             if rtype == "permanent":
-                conn.execute("INSERT INTO rooms VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (r, "permanent", "occupied", f"مقيم غرفة {r}", "", "", "", "", "", "", "",
-                     date.today().isoformat(), (date.today() + timedelta(days=30)).isoformat(), 3000.0, 3000.0, ""))
+                conn.execute("INSERT INTO rooms (room_no, room_type, status, guest_name, check_in_date, due_date, rate, paid, room_label, floor_name) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (r, "permanent", "occupied", f"مقيم غرفة {r}", date.today().isoformat(),
+                     (date.today() + timedelta(days=30)).isoformat(), 3000.0, 3000.0, f"غرفة {r}", "الدور الأول"))
             else:
-                conn.execute("INSERT INTO rooms VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (r, "daily", "vacant", "", "", "", "", "", "", "", "", "", "", 350.0, 0.0, ""))
+                conn.execute("INSERT INTO rooms (room_no, room_type, status, guest_name, rate, paid, room_label, floor_name) VALUES (?,?,?,?,?,?,?,?)",
+                    (r, "daily", "vacant", "", 350.0, 0.0, f"غرفة {r}", "الدور الأول"))
     set_setting(conn, "total_rooms", total)
     set_setting(conn, "permanent_rooms", perm)
     conn.commit()
@@ -100,9 +112,11 @@ def init_db():
             room_no INTEGER PRIMARY KEY, room_type TEXT, status TEXT, guest_name TEXT,
             national_id TEXT, phone TEXT, address TEXT, job TEXT DEFAULT '', religion TEXT DEFAULT '',
             id_photo_path TEXT, id_back_photo_path TEXT DEFAULT '', check_in_date TEXT,
-            due_date TEXT, rate REAL DEFAULT 0, paid REAL DEFAULT 0, notes TEXT)""",
+            due_date TEXT, rate REAL DEFAULT 0, paid REAL DEFAULT 0, notes TEXT,
+            room_label TEXT DEFAULT '', floor_name TEXT DEFAULT '')""",
         "CREATE TABLE IF NOT EXISTS transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, emp_name TEXT, kind TEXT, amount REAL, room_no INTEGER, note TEXT, created_at TEXT)",
         "CREATE TABLE IF NOT EXISTS handovers (id INTEGER PRIMARY KEY AUTOINCREMENT, from_emp TEXT, cash_amount REAL, note TEXT, created_at TEXT)",
+        "CREATE TABLE IF NOT EXISTS shift_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, emp_name TEXT, room_label TEXT, note_text TEXT, is_resolved INTEGER DEFAULT 0, created_at TEXT)",
         """CREATE TABLE IF NOT EXISTS gov_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT, room_no INTEGER, guest_name TEXT, national_id TEXT,
             birth_date TEXT, gender TEXT, governorate TEXT, address TEXT, job TEXT DEFAULT '',
@@ -111,13 +125,23 @@ def init_db():
     ]:
         conn.execute(q)
 
+    # ترقية الجداول القديمة تلقائياً بدون فقدان البيانات
+    for col_sql in [
+        "ALTER TABLE rooms ADD COLUMN room_label TEXT DEFAULT ''",
+        "ALTER TABLE rooms ADD COLUMN floor_name TEXT DEFAULT ''",
+    ]:
+        try:
+            conn.execute(col_sql)
+        except Exception:
+            pass
+
     info = load_info()
-    emp_cnt = next(iter(conn.execute("SELECT COUNT(*) FROM employees").fetchone()), 0)
+    emp_cnt = conn.execute("SELECT COUNT(*) FROM employees").fetchone()[0]
     if emp_cnt == 0:
         conn.execute("INSERT INTO employees VALUES (1, ?, ?, '')", (info.get("emp1_name", "خالد"), hash_pw("1111")))
         conn.execute("INSERT INTO employees VALUES (2, ?, ?, '')", (info.get("emp2_name", "فواز"), hash_pw("2222")))
 
-    room_cnt = next(iter(conn.execute("SELECT COUNT(*) FROM rooms").fetchone()), 0)
+    room_cnt = conn.execute("SELECT COUNT(*) FROM rooms").fetchone()[0]
     if room_cnt == 0:
         rebuild_rooms(conn, int(info.get("total_rooms", 38)), int(info.get("permanent_rooms", 20)))
     conn.commit()
