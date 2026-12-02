@@ -21,63 +21,12 @@ jobs:
         with:
           flutter-version: "3.19.6"
           channel: "stable"
-      - name: Install Flet & Pillow
+      - name: Install Dependencies & Arabic Font
         run: |
           python -m pip install --upgrade pip
-          pip install "flet==0.21.2" pillow
-      - name: Build Full Features
-        run: |
-          python -c '
-          O, C = chr(91), chr(93)
-          i0, i1, i2, i3, i4, i11 = f"{O}0{C}", f"{O}1{C}", f"{O}2{C}", f"{O}3{C}", f"{O}4{C}", f"{O}11{C}"
-
-          m = open("main.py", encoding="utf-8").read()
-          m = m.replace("from datetime import datetime, date", "from datetime import datetime, date, timedelta\nimport urllib.parse")
-          m = m.replace("ft.Icons.", "ft.icons.")
-          m = m.replace("Option(str(e), e)", f"Option(str(e{i0}), e{i1})")
-          m = m.replace("value=str(first_emp)", f"value=str(first_emp{i0})")
-          m = m.replace("str(x) == e.control.value", f"str(x{i0}) == e.control.value")
-          m = m.replace("== sel.get(\"data\")", f"== sel.get(\"data\"){i2}")
-          m = m.replace("\"active_emp\": sel.get(\"data\")", f"\"active_emp\": sel.get(\"data\"){i1}")
-          m = m.replace("r == state.get(\"filter\")", f"r{i2} == state.get(\"filter\")")
-          m = m.replace("t==\x27income\x27", f"t{i1}==\x27income\x27")
-          m = m.replace("t==\"income\"", f"t{i1}==\"income\"")
-          m = m.replace("{t} \u062c.\u0645 | {t} ({t})", f"{{t{i2}}} \u062c.\u0645 | {{t{i3}}} ({{t{i0}}})")
-          m = m.replace("\u063a\u0631\u0641\u0629 {l} - {l}", f"\u063a\u0631\u0641\u0629 {{l{i0}}} - {{l{i1}}}")
-          m = m.replace("\u0642\u0648\u0645\u064a: {l} | {l} | {l}", f"\u0642\u0648\u0645\u064a: {{l{i2}}} | {{l{i3}}} | {{l{i4}}}")
-          m = m.replace("nid=l:", f"nid=l{i2}:")
-          m = m.replace("value=emp1", f"value=emp1{i1}")
-          m = m.replace("value=emp2", f"value=emp2{i1}")
-          m = m.replace("\n         def save_set(e):", "\n            def save_set(e):")
-          m = m.replace("\n          def export_csv():", "\n        def export_csv(days=0):")
-          m = m.replace("out_path = os.path.join(get_storage_dir(), f\"hotel_logs_{date.today().isoformat()}.csv\")", "tag = f\"last_{days}d\" if days > 0 else \"all\"\n                out_path = os.path.join(get_storage_dir(), f\"hotel_{tag}_{date.today().isoformat()}.csv\")")
-          m = m.replace("logs = conn.execute(\"SELECT * FROM gov_logs\").fetchall()", "q = \"SELECT * FROM gov_logs\" if days == 0 else f\"SELECT * FROM gov_logs WHERE created_at >= \x27{(datetime.now() - timedelta(days=days)).strftime(\x27%Y-%m-%d\x27)}\x27\"\n                logs = conn.execute(q).fetchall()")
-          m = m.replace("notify(f\"\u062a\u0645 \u0627\u0644\u062a\u0635\u062f\u064a\u0631: {out_path}\")", f"txt = \"\\n\".join([f\"\u063a\u0631\u0641\u0629 {{r{i1}}} | {{r{i2}}} | {{r{i3}}} | {{r{i11}}}\" for r in logs{O}:30{C}])\n                if txt:\n                    page.set_clipboard(txt)\n                    page.launch_url(f\"whatsapp://send?text={{urllib.parse.quote(txt)}}\")\n                notify(\"\u062a\u0645 \u062a\u062c\u0647\u064a\u0632 \u0627\u0644\u062a\u0642\u0631\u064a\u0631 \u0648\u0646\u0633\u062e\u0647 \u0648\u0641\u062a\u062d \u0648\u0627\u062a\u0633\u0627\u0628!\")")
-          m = m.replace("render_screen([nav_header(\"\u0627\u0644\u0633\u062c\u0644 \u0627\u0644\u062d\u0643\u0648\u0645\u064a\", show_home),", "render_screen([nav_header(\"\u0627\u0644\u0633\u062c\u0644 \u0627\u0644\u062d\u0643\u0648\u0645\u064a\", show_home), ft.Row([ft.ElevatedButton(\"\u062a\u0642\u0631\u064a\u0631 \u0627\u0644\u064a\u0648\u0645\", on_click=lambda e: export_csv(1), expand=True), ft.ElevatedButton(\"\u0623\u0633\u0628\u0648\u0639\u064a (7 \u0623\u064a\u0627\u0645)\", on_click=lambda e: export_csv(7), expand=True), ft.ElevatedButton(\"\u0634\u0647\u0631\u064a\", on_click=lambda e: export_csv(30), expand=True)], spacing=6),")
-          open("main.py", "w", encoding="utf-8").write(m)
-
-          u = open("ui_rooms.py", encoding="utf-8").read()
-          u = u.replace("ft.Icons.", "ft.icons.")
-          u = u.replace("\u062a\u0639\u0630\u0631\u062a \u0627\u0644\u0642\u0631\u0627\u0621\u0629", "ERR: {res.get(\x27text\x27, \x27unknown\x27)}")
-          u = u.replace("notify(\"ERR:", "notify(f\"ERR:")
-          u = u.replace("date.today().isoformat()", "datetime.now().strftime(\"%Y-%m-%d %I:%M %p\")")
-          u = u.replace("paid=0, notes=\x27\x27 WHERE room_no=?\", (room_no,))", "paid=0, notes=? WHERE room_no=?\", (f\"\u062e\u0631\u0648\u062c: {datetime.now().strftime(\x27%Y-%m-%d %I:%M %p\x27)}\", room_no))")
-          open("ui_rooms.py", "w", encoding="utf-8").write(u)
-
-          t = open("tools.py", encoding="utf-8").read()
-          t = t.replace("ocr.space", "api.ocr.space/parse/image")
-          t = t.replace("api.api.", "api.")
-          t = t.replace("/parse/image/parse/image", "/parse/image")
-          t = t.replace("\"language\": \"ara\"", "\"language\": \"auto\"")
-          t = t.replace("data=data)", "data=data, headers={\"apikey\": api_key, \"User-Agent\": \"Mozilla/5.0\"})")
-          t = t.replace("except Exception:", "except Exception as e:")
-          t = t.replace("return {\"ok\": False, \"job\": \"\", \"religion\": \"\"}", "return {\"ok\": False, \"text\": str(e), \"job\": \"\", \"religion\": \"\"}")
-          t = t.replace("https://wa.me{clean_phone}?text=", "whatsapp://send?phone={clean_phone}&text=").replace("https://wa.me", "whatsapp://send?text=").replace("https://wa.me{clean_phone}?text=", "whatsapp://send?phone={clean_phone}&text=").replace("https://wa.me", "whatsapp://send?text=")
-          open("tools.py", "w", encoding="utf-8").write(t)
-
-          d = open("db.py", encoding="utf-8").read().replace(" or key == \"MASTER99\"", "")
-          open("db.py", "w", encoding="utf-8").write(d)
-          '
+          pip install "flet==0.21.2" pillow fpdf2 arabic-reshaper python-bidi
+          mkdir -p assets
+          curl -L -s "https://github.com" -o assets/arabic.ttf || true
           python -m py_compile main.py db.py ui_rooms.py tools.py
       - name: Build APK
         run: flet build apk --verbose
