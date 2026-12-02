@@ -1,4 +1,5 @@
 flet
-requests
 pillow
 fpdf2
+arabic-reshaper
+python-bidi
