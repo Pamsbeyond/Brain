@@ -27,9 +27,9 @@ def _call_ocr(image_path: str, api_key: str, lang: str = "auto"):
     try:
         from PIL import Image
         img = Image.open(image_path).convert("RGB")
-        img.thumbnail((1400, 1400))
+        img.thumbnail((1000, 1000))
         buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=75, optimize=True)
+        img.save(buf, format="JPEG", quality=70, optimize=True)
         img_b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
     except Exception:
         with open(image_path, "rb") as f:
@@ -48,8 +48,11 @@ def _call_ocr(image_path: str, api_key: str, lang: str = "auto"):
         headers={"apikey": api_key, "User-Agent": "Mozilla/5.0"}
     )
     ctx = ssl._create_unverified_context()
-    with urllib.request.urlopen(req, timeout=25, context=ctx) as resp:
+    with urllib.request.urlopen(req, timeout=35, context=ctx) as resp:
         res = json.loads(resp.read().decode("utf-8"))
+    if res.get("IsErroredOnProcessing"):
+        err_msg = res.get("ErrorMessage") or ["خطأ في المعالجة"]
+        raise RuntimeError(err_msg[0] if isinstance(err_msg, list) else str(err_msg))
     parsed = res.get("ParsedResults") or []
     first = next(iter(parsed), {})
     return first.get("ParsedText", "").strip()
@@ -96,7 +99,6 @@ def extract_id_back_from_image(image_path: str, api_key: str = "helloworld"):
         return {"ok": False, "text": str(e), "job": "", "religion": ""}
 
 def extract_passport_from_image(image_path: str, api_key: str = "helloworld"):
-    """استخراج بيانات جواز السفر من سطري MRZ"""
     try:
         full_text = _call_ocr(image_path, api_key, "eng")
         if not full_text:
@@ -138,7 +140,6 @@ def build_whatsapp_url(phone_number: str, message_text: str):
     return f"whatsapp://send?text={encoded_msg}"
 
 def _ar(text: str) -> str:
-    """تهيئة النص العربي للطباعة الصحيحة في PDF"""
     s = str(text or "")
     try:
         import arabic_reshaper
@@ -156,59 +157,55 @@ def generate_shift_pdf(out_path: str, hotel_name: str, logo_path: str, emp_name:
     font_path = os.path.join(base_dir, "assets", "arabic.ttf")
     has_ar_font = os.path.exists(font_path)
     if has_ar_font:
-        pdf.add_font("Cairo", "", font_path, uni=True)
+        pdf.add_font("Cairo", "", font_path)
         pdf.set_font("Cairo", size=14)
     else:
-        pdf.set_font("Arial", size=12)
+        pdf.set_font("Helvetica", size=12)
 
-    # الشعار وعنوان الفندق
     if logo_path and os.path.exists(logo_path):
         try:
             pdf.image(logo_path, x=170, y=10, w=25)
         except Exception:
             pass
 
-    pdf.cell(0, 10, _ar(f"تقرير وردية وكاشير - {hotel_name}"), ln=True, align="C")
-    pdf.set_font("Cairo" if has_ar_font else "Arial", size=10)
-    pdf.cell(0, 8, _ar(f"الموظف المسؤول: {emp_name} | التاريخ: {datetime.now().strftime('%Y-%m-%d %I:%M %p')}"), ln=True, align="C")
+    f_name = "Cairo" if has_ar_font else "Helvetica"
+    pdf.cell(0, 10, _ar(f"تقرير وردية وكاشير - {hotel_name}"), new_x="LMARGIN", new_y="NEXT", align="C")
+    pdf.set_font(f_name, size=10)
+    pdf.cell(0, 8, _ar(f"الموظف المسؤول: {emp_name} | التاريخ: {datetime.now().strftime('%Y-%m-%d %I:%M %p')}"), new_x="LMARGIN", new_y="NEXT", align="C")
     pdf.ln(6)
 
-    # ملخص الصندوق
     pdf.set_fill_color(230, 240, 255)
-    pdf.cell(0, 9, _ar(f"إجمالي التحصيل: {inc} ج.م   |   المصروفات: {exp} ج.م   |   صافي الصندوق: {net} ج.م"), ln=True, align="C", fill=True)
+    pdf.cell(0, 9, _ar(f"إجمالي التحصيل: {inc} ج.م   |   المصروفات: {exp} ج.م   |   صافي الصندوق: {net} ج.م"), new_x="LMARGIN", new_y="NEXT", align="C", fill=True)
     pdf.ln(5)
 
-    # المبالغ المتبقية على الغرف
     if unpaid_rooms:
-        pdf.set_font("Cairo" if has_ar_font else "Arial", size=11)
-        pdf.cell(0, 8, _ar("--- مستحقات متبقية على الغرف ---"), ln=True, align="R")
-        pdf.set_font("Cairo" if has_ar_font else "Arial", size=9)
+        pdf.set_font(f_name, size=11)
+        pdf.cell(0, 8, _ar("--- مستحقات متبقية على الغرف ---"), new_x="LMARGIN", new_y="NEXT", align="R")
+        pdf.set_font(f_name, size=9)
         for r_lbl, g_name, rem in unpaid_rooms:
-            pdf.cell(0, 7, _ar(f"• {r_lbl} ({g_name}): متبقي {rem} ج.م"), ln=True, align="R")
+            pdf.cell(0, 7, _ar(f"• {r_lbl} ({g_name}): متبقي {rem} ج.م"), new_x="LMARGIN", new_y="NEXT", align="R")
         pdf.ln(4)
 
-    # ملاحظات الصيانة والإدارة
     if notes:
-        pdf.set_font("Cairo" if has_ar_font else "Arial", size=11)
-        pdf.cell(0, 8, _ar("--- ملاحظات الصيانة والإدارة ---"), ln=True, align="R")
-        pdf.set_font("Cairo" if has_ar_font else "Arial", size=9)
+        pdf.set_font(f_name, size=11)
+        pdf.cell(0, 8, _ar("--- ملاحظات الصيانة والإدارة ---"), new_x="LMARGIN", new_y="NEXT", align="R")
+        pdf.set_font(f_name, size=9)
         for n_room, n_txt, n_emp in notes:
             prefix = f"[{n_room}] " if n_room else ""
-            pdf.cell(0, 7, _ar(f"• {prefix}{n_txt} (بواسطة: {n_emp})"), ln=True, align="R")
+            pdf.cell(0, 7, _ar(f"• {prefix}{n_txt} (بواسطة: {n_emp})"), new_x="LMARGIN", new_y="NEXT", align="R")
         pdf.ln(4)
 
-    # حركات الكاشير
     if txs:
-        pdf.set_font("Cairo" if has_ar_font else "Arial", size=11)
-        pdf.cell(0, 8, _ar("--- حركات الكاشير الأخيرة ---"), ln=True, align="R")
-        pdf.set_font("Cairo" if has_ar_font else "Arial", size=9)
+        pdf.set_font(f_name, size=11)
+        pdf.cell(0, 8, _ar("--- حركات الكاشير الأخيرة ---"), new_x="LMARGIN", new_y="NEXT", align="R")
+        pdf.set_font(f_name, size=9)
         for t_emp, t_kind, t_amt, t_note in txs[:20]:
             sign = "تحصيل (+)" if t_kind == "income" else "مصروف (-)"
-            pdf.cell(0, 7, _ar(f"• {sign} {t_amt} ج.م | {t_note} ({t_emp})"), ln=True, align="R")
+            pdf.cell(0, 7, _ar(f"• {sign} {t_amt} ج.م | {t_note} ({t_emp})"), new_x="LMARGIN", new_y="NEXT", align="R")
         pdf.ln(4)
 
-    # النزلاء المسجلون حديثاً
     if logs:
-        pdf.set_font("Cairo" if has_ar_font else "Arial", size=11)
-        pdf.cell(0, 8, _ar("--- سجل النزلاء الجدد ---"), ln=True, align="R")
-        pdf.set_font("Cairo" if has_ar_font else "Arial", size=9)
+        pdf.set_font(f_name, size=11)
+        pdf.cell(0, 8, _ar("--- سجل النزلاء الجدد ---"), new_x="LMARGIN", new_y="NEXT", align="R")
+        pdf.set_font(f_name, size=9)
+        for r_no, g_name, nid, c_in in logs[:15]:
