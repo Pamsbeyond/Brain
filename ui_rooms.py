@@ -169,3 +169,21 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
         status_dd,
         ft.Row([name_tf, ft.IconButton(ft.icons.COPY, on_click=lambda e: copy_text("الاسم", name_tf.value))]),
         ft.Row([nid_tf, ft.IconButton(ft.icons.COPY, on_click=lambda e: copy_text("الهوية/الجواز", nid_tf.value))]),
+        ft.Row([phone_tf, ft.IconButton(ft.icons.COPY, on_click=lambda e: copy_text("الهاتف", phone_tf.value))]),
+        ft.Row([addr_tf, ft.IconButton(ft.icons.COPY, on_click=lambda e: copy_text("العنوان", addr_tf.value))]),
+        ft.Row([job_tf, rel_tf], spacing=8),
+        finance_card,
+        ft.Row([rate_tf, paid_tf], spacing=8),
+        notes_tf,
+        send_to_cashier_cb,
+        ft.Row([
+            ft.ElevatedButton("حفظ التعديلات", icon=ft.icons.SAVE, bgcolor="#16A34A", color="#FFFFFF", on_click=save_room, expand=True),
+            ft.ElevatedButton("تسجيل مغادرة", icon=ft.icons.EXIT_TO_APP, bgcolor="#DC2626", color="#FFFFFF", on_click=checkout_room, expand=True),
+        ], spacing=8),
+        ft.Divider(),
+        ft.Row([
+            ft.ElevatedButton("نسخ السجل", icon=ft.icons.CONTENT_COPY, on_click=lambda e: copy_text("السجل الحكومي", rec_txt()), expand=True),
+            ft.ElevatedButton("البوابة الحكومية", icon=ft.icons.OPEN_IN_BROWSER, on_click=lambda e: (page.set_clipboard(rec_txt()), page.launch_url(gov_url), notify("تم نسخ السجل وفتح البوابة")), expand=True),
+            ft.ElevatedButton("واتساب الحكومة", icon=ft.icons.SEND, on_click=lambda e: (page.set_clipboard(rec_txt()), page.launch_url(build_whatsapp_url(wa_num, rec_txt())), notify("تم نسخ السجل وفتح واتساب")), expand=True),
+        ], spacing=6)
+    ])
