@@ -209,3 +209,7 @@ def generate_shift_pdf(out_path: str, hotel_name: str, logo_path: str, emp_name:
         pdf.cell(0, 8, _ar("--- سجل النزلاء الجدد ---"), new_x="LMARGIN", new_y="NEXT", align="R")
         pdf.set_font(f_name, size=9)
         for r_no, g_name, nid, c_in in logs[:15]:
+            pdf.cell(0, 7, _ar(f"• وحدة {r_no} | {g_name} | هوية: {nid} | {c_in}"), new_x="LMARGIN", new_y="NEXT", align="R")
+
+    pdf.output(out_path)
+
