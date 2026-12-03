@@ -142,66 +142,39 @@ def _ar(text: str) -> str:
         return s
 
 def generate_shift_pdf(out_path: str, hotel_name: str, logo_path: str, emp_name: str, inc: float, exp: float, net: float, txs: list, unpaid_rooms: list, notes: list, logs: list):
-    from fpdf import FPDF
-    pdf = FPDF()
-    pdf.add_page()
+    html_path = out_path.replace(".pdf", ".html")
+    unpaid_html = "".join([f"<li><b>{r_lbl}</b> ({g_name}): متبقي <span style='color:#d97706'>{rem} ج.م</span></li>" for r_lbl, g_name, rem in unpaid_rooms]) or "<li>لا توجد مستحقات متبقية</li>"
+    notes_html = "".join([f"<li><b>[{n_room}]</b> {n_txt} <i>({n_emp})</i></li>" if n_room else f"<li>{n_txt} <i>({n_emp})</i></li>" for n_room, n_txt, n_emp in notes]) or "<li>لا توجد ملاحظات</li>"
+    txs_html = "".join([f"<tr><td>{t_emp}</td><td>{'تحصيل ➕' if t_kind=='income' else 'مصروف ➖'}</td><td>{t_amt} ج.م</td><td>{t_note}</td></tr>" for t_emp, t_kind, t_amt, t_note in txs[:25]])
+    logs_html = "".join([f"<tr><td>{r_no}</td><td>{g_name}</td><td>{nid}</td><td>{c_in}</td></tr>" for r_no, g_name, nid, c_in in logs[:20]])
 
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    font_path = os.path.join(base_dir, "assets", "arabic.ttf")
-    has_ar_font = os.path.exists(font_path)
-    if has_ar_font:
-        pdf.add_font("Cairo", "", font_path, uni=True)
-        pdf.set_font("Cairo", size=14)
-    else:
-        pdf.set_font("Arial", size=12)
+    html = f"""<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head><meta charset="utf-8"><title>تقرير وردية - {hotel_name}</title>
+<style>
+body{{font-family:Tahoma,Arial,sans-serif;padding:20px;background:#f8fafc;color:#0f172a}}
+.box{{background:#fff;padding:16px;border-radius:10px;border:1px solid #cbd5e1;margin-bottom:14px}}
+h2,h3{{margin:0 0 10px 0;color:#1e3a8a}}
+.summary{{display:flex;justify-content:space-around;background:#eff6ff;padding:12px;border-radius:8px;font-weight:bold}}
+table{{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}}
+th,td{{border:1px solid #cbd5e1;padding:6px;text-align:right}}
+th{{background:#e2e8f0}}
+</style></head>
+<body>
+<div class="box">
+  <h2>تقرير وردية وكاشير - {hotel_name}</h2>
+  <p>الموظف المسؤول: <b>{emp_name}</b> | التاريخ: {datetime.now().strftime('%Y-%m-%d %I:%M %p')}</p>
+  <div class="summary">
+    <span style="color:#16a34a">التحصيل: {inc} ج.م</span>
+    <span style="color:#dc2626">المصروفات: {exp} ج.م</span>
+    <span style="color:#2563eb">صافي الصندوق: {net} ج.م</span>
+  </div>
+</div>
+<div class="box"><h3>مستحقات متبقية على الغرف</h3><ul>{unpaid_html}</ul></div>
+<div class="box"><h3>ملاحظات الصيانة والإدارة</h3><ul>{notes_html}</ul></div>
+<div class="box"><h3>حركات الكاشير الأخيرة</h3><table><tr><th>الموظف</th><th>النوع</th><th>المبلغ</th><th>البيان</th></tr>{txs_html}</table></div>
+<div class="box"><h3>سجل النزلاء الجدد</h3><table><tr><th>الوحدة</th><th>الاسم</th><th>الهوية/الجواز</th><th>الدخول</th></tr>{logs_html}</table></div>
+</body></html>"""
 
-    if logo_path and os.path.exists(logo_path):
-        try:
-            pdf.image(logo_path, x=170, y=10, w=25)
-        except Exception:
-            pass
-
-    f_name = "Cairo" if has_ar_font else "Arial"
-    pdf.cell(0, 10, _ar(f"تقرير وردية وكاشير - {hotel_name}"), ln=True, align="C")
-    pdf.set_font(f_name, size=10)
-    pdf.cell(0, 8, _ar(f"الموظف المسؤول: {emp_name} | التاريخ: {datetime.now().strftime('%Y-%m-%d %I:%M %p')}"), ln=True, align="C")
-    pdf.ln(6)
-
-    pdf.set_fill_color(230, 240, 255)
-    pdf.cell(0, 9, _ar(f"إجمالي التحصيل: {inc} ج.م   |   المصروفات: {exp} ج.م   |   صافي الصندوق: {net} ج.م"), ln=True, align="C", fill=True)
-    pdf.ln(5)
-
-    if unpaid_rooms:
-        pdf.set_font(f_name, size=11)
-        pdf.cell(0, 8, _ar("--- مستحقات متبقية على الغرف ---"), ln=True, align="R")
-        pdf.set_font(f_name, size=9)
-        for r_lbl, g_name, rem in unpaid_rooms:
-            pdf.cell(0, 7, _ar(f"• {r_lbl} ({g_name}): متبقي {rem} ج.م"), ln=True, align="R")
-        pdf.ln(4)
-
-    if notes:
-        pdf.set_font(f_name, size=11)
-        pdf.cell(0, 8, _ar("--- ملاحظات الصيانة والإدارة ---"), ln=True, align="R")
-        pdf.set_font(f_name, size=9)
-        for n_room, n_txt, n_emp in notes:
-            prefix = f"[{n_room}] " if n_room else ""
-            pdf.cell(0, 7, _ar(f"• {prefix}{n_txt} (بواسطة: {n_emp})"), ln=True, align="R")
-        pdf.ln(4)
-
-    if txs:
-        pdf.set_font(f_name, size=11)
-        pdf.cell(0, 8, _ar("--- حركات الكاشير الأخيرة ---"), ln=True, align="R")
-        pdf.set_font(f_name, size=9)
-        for t_emp, t_kind, t_amt, t_note in txs[:20]:
-            sign = "تحصيل (+)" if t_kind == "income" else "مصروف (-)"
-            pdf.cell(0, 7, _ar(f"• {sign} {t_amt} ج.م | {t_note} ({t_emp})"), ln=True, align="R")
-        pdf.ln(4)
-
-    if logs:
-        pdf.set_font(f_name, size=11)
-        pdf.cell(0, 8, _ar("--- سجل النزلاء الجدد ---"), ln=True, align="R")
-        pdf.set_font(f_name, size=9)
-        for r_no, g_name, nid, c_in in logs[:15]:
-            pdf.cell(0, 7, _ar(f"• وحدة {r_no} | {g_name} | هوية: {nid} | {c_in}"), ln=True, align="R")
-
-    pdf.output(out_path)
+    with open(html_path, "w", encoding="utf-8") as f:
+        f.write(html)
