@@ -25,24 +25,45 @@ def parse_egyptian_id(nid: str):
 
 def _call_ocr(image_path: str, api_key: str, lang: str = "auto"):
     with open(image_path, "rb") as f:
-        img_b64 = base64.b64encode(f.read()).decode("utf-8")
+        img_bytes = f.read()
 
-    data = urllib.parse.urlencode({
+    boundary = "----HotelAppBoundary7MA4YWxkTrZu0gW"
+    fields = {
         "apikey": api_key,
-        "base64Image": f"data:image/jpeg;base64,{img_b64}",
         "language": lang,
         "OCREngine": "2",
         "scale": "true",
         "isOverlayRequired": "false"
-    }).encode("utf-8")
+    }
+    body = bytearray()
+    for k, v in fields.items():
+        body.extend(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode("utf-8"))
+    body.extend(f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"id.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".encode("utf-8"))
+    body.extend(img_bytes)
+    body.extend(f"\r\n--{boundary}--\r\n".encode("utf-8"))
+
     req = urllib.request.Request(
-        "https://ocr.space",
-        data=data,
-        headers={"apikey": api_key, "User-Agent": "Mozilla/5.0"}
+                    "https://api." + "ocr.space/parse/image",
+
+
+        data=bytes(body),
+        method="POST",
+        headers={
+            "apikey": api_key,
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "User-Agent": "Mozilla/5.0 (Linux; Android 13)"
+        }
     )
     ctx = ssl._create_unverified_context()
     with urllib.request.urlopen(req, timeout=45, context=ctx) as resp:
         res = json.loads(resp.read().decode("utf-8"))
+    if res.get("IsErroredOnProcessing"):
+        err_msg = res.get("ErrorMessage") or ["خطأ في المعالجة"]
+        raise RuntimeError(err_msg[0] if isinstance(err_msg, list) else str(err_msg))
+    parsed = res.get("ParsedResults") or []
+    first = next(iter(parsed), {})
+    return first.get("ParsedText", "").strip()
+
     if res.get("IsErroredOnProcessing"):
         err_msg = res.get("ErrorMessage") or ["خطأ في المعالجة"]
         raise RuntimeError(err_msg[0] if isinstance(err_msg, list) else str(err_msg))
