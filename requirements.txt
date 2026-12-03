@@ -1,4 +1,4 @@
 flet
-fpdf2
+fpdf==1.7.2
 arabic-reshaper
 python-bidi
