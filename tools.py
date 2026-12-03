@@ -1,4 +1,4 @@
-import urllib.request, urllib.parse, json, re, base64, ssl, io, os
+import urllib.request, urllib.parse, json, re, base64, ssl, os
 from datetime import datetime
 
 GOV_CODES = {
@@ -132,15 +132,6 @@ def build_whatsapp_url(phone_number: str, message_text: str):
         return f"whatsapp://send?phone={clean_phone}&text={encoded_msg}"
     return f"whatsapp://send?text={encoded_msg}"
 
-def _ar(text: str) -> str:
-    s = str(text or "")
-    try:
-        import arabic_reshaper
-        from bidi.algorithm import get_display
-        return get_display(arabic_reshaper.reshape(s))
-    except Exception:
-        return s
-
 def generate_shift_pdf(out_path: str, hotel_name: str, logo_path: str, emp_name: str, inc: float, exp: float, net: float, txs: list, unpaid_rooms: list, notes: list, logs: list):
     html_path = out_path.replace(".pdf", ".html")
     unpaid_html = "".join([f"<li><b>{r_lbl}</b> ({g_name}): متبقي <span style='color:#d97706'>{rem} ج.م</span></li>" for r_lbl, g_name, rem in unpaid_rooms]) or "<li>لا توجد مستحقات متبقية</li>"
@@ -178,3 +169,4 @@ th{{background:#e2e8f0}}
 
     with open(html_path, "w", encoding="utf-8") as f:
         f.write(html)
+    return html_path
