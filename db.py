@@ -2,13 +2,16 @@ import os, json, sqlite3, hashlib, uuid
 from datetime import date, timedelta
 
 def get_storage_dir():
-    candidates = [
-        os.getenv("FLET_APP_STORAGE_DATA"),
-        os.getenv("ANDROID_PRIVATE"),
-        "/data/user/0/com.hotel.manager.app/files",
-        "/data/data/com.hotel.manager.app/files",
-        os.path.dirname(os.path.abspath(__file__))
-    ]
+    for path in ["/storage/emulated/0/Download", os.path.expanduser("~/Downloads"), os.getcwd()]:
+        try:
+            if os.path.isdir(path) and os.access(path, os.W_OK):
+                return path
+        except Exception:
+            pass
+    d = os.path.join(os.path.expanduser("~"), "hotel_reports")
+    os.makedirs(d, exist_ok=True)
+    return d
+
     for path in candidates:
         if path:
             try:
