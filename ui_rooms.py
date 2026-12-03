@@ -182,6 +182,10 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
     render_screen([
         nav_header(f"{disp_label} | {disp_floor}", show_home),
         ft.Row([label_tf, floor_tf], spacing=8),
-        ft.Row([
-            ft.ElevatedButton("وجه بطاقة", icon=ft.icons.CAMERA_ALT, on_click=lambda e: fp_front.pick_files(allow_multiple=False), expand=True),
-            ft.ElevatedButton("ظهر بطاقة", icon=ft.icons.FLIP_CAMERA_ANDROID, on_click=lambda e: fp_back.pick_files(allow_multiple=False), expand=True),
+                ft.Row([
+            ft.ElevatedButton("نسخ السجل", icon=ft.icons.CONTENT_COPY, on_click=lambda e: copy_text("السجل الحكومي", rec_txt()), expand=True),
+            ft.ElevatedButton("البوابة الحكومية", icon=ft.icons.OPEN_IN_BROWSER, on_click=lambda e: (page.set_clipboard(rec_txt()), page.launch_url(gov_url), notify("تم نسخ السجل وفتح البوابة")), expand=True),
+            ft.ElevatedButton("واتساب الحكومة", icon=ft.icons.SEND, on_click=lambda e: (page.set_clipboard(rec_txt()), page.launch_url(build_whatsapp_url(wa_num, rec_txt())), notify("تم نسخ السجل وفتح واتساب")), expand=True),
+        ], spacing=6)
+    ])
+
