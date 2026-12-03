@@ -22,7 +22,9 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
 
     disp_label = (r_label or "").strip() or f"غرفة {room_no}"
     disp_floor = (r_floor or "").strip() or "الدور الأول"
-    rem_amount = max(0.0, float(r_rate or 0) - float(r_paid or 0)) if r_status == "occupied" else 0.0
+    prev_paid = float(r_paid or 0)
+    init_rate = float(r_rate or 0)
+    rem_amount = max(0.0, init_rate - prev_paid)
 
     label_tf = ft.TextField(label="اسم الغرفة / الشقة", value=disp_label, expand=True)
     floor_tf = ft.TextField(label="الدور / الطابق", value=disp_floor, expand=True)
@@ -38,8 +40,26 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
     addr_tf = ft.TextField(label="العنوان / بلد القدوم", value=r_addr or "", expand=True)
     job_tf = ft.TextField(label="المهنة", value=r_job or "", expand=True)
     rel_tf = ft.TextField(label="الديانة / الجنسية", value=r_rel or "", expand=True)
-    rate_tf = ft.TextField(label="إجمالي الإقامة المطلوب", value=str(r_rate or 0), keyboard_type=ft.KeyboardType.NUMBER, expand=True)
-    paid_tf = ft.TextField(label="دفعة جديدة الآن", value="0", keyboard_type=ft.KeyboardType.NUMBER, expand=True)
+
+    rem_label = ft.Text(
+        f"المتبقي على الغرفة: {rem_amount} ج.م",
+        color="#F59E0B" if rem_amount > 0 else "#22C55E",
+        size=15, weight=ft.FontWeight.BOLD
+    )
+
+    def recalc_rem(e=None):
+        try:
+            rt = float(rate_tf.value or 0)
+            pd = float(paid_tf.value or 0)
+            rm = max(0.0, rt - pd)
+            rem_label.value = f"المتبقي على الغرفة: {rm} ج.م"
+            rem_label.color = "#F59E0B" if rm > 0 else "#22C55E"
+            page.update()
+        except ValueError:
+            pass
+
+    rate_tf = ft.TextField(label="إجمالي سعر الإقامة", value=str(init_rate), keyboard_type=ft.KeyboardType.NUMBER, on_change=recalc_rem, expand=True)
+    paid_tf = ft.TextField(label="إجمالي المدفوع", value=str(prev_paid), keyboard_type=ft.KeyboardType.NUMBER, on_change=recalc_rem, expand=True)
     notes_tf = ft.TextField(label="ملاحظات الغرفة أو الصيانة", value=r_notes or "")
     send_to_cashier_cb = ft.Checkbox(label="إرسال الملاحظة لتنبيهات الكاشير والمدير", value=False)
 
@@ -91,14 +111,15 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
 
     def save_room(e):
         try:
-            rate_val, new_paid = float(rate_tf.value or 0), float(paid_tf.value or 0)
+            rate_val = float(rate_tf.value or 0)
+            total_paid = 0.0 if status_dd.value == "vacant" else float(paid_tf.value or 0)
         except ValueError:
             notify("أدخل أرقاماً صحيحة للمبالغ")
             return
 
         new_label = (label_tf.value or "").strip() or f"غرفة {room_no}"
         new_floor = (floor_tf.value or "").strip() or "الدور الأول"
-        total_paid = 0.0 if status_dd.value == "vacant" else float(r_paid or 0) + new_paid
+        added_cash = max(0.0, total_paid - prev_paid)
         now_str = datetime.now().strftime("%Y-%m-%d %I:%M %p")
         checkin = "" if status_dd.value == "vacant" else (r_checkin or now_str)
         nid_clean = (nid_tf.value or "").strip()
@@ -111,11 +132,11 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
              (addr_tf.value or "").strip(), (job_tf.value or "").strip(), (rel_tf.value or "").strip(),
              checkin, rate_val, total_paid, note_clean, new_label, new_floor, room_no))
 
-        if new_paid > 0:
+        if added_cash > 0:
             rem_after = max(0.0, rate_val - total_paid)
             rem_txt = f" (متبقي {rem_after})" if rem_after > 0 else " (خالص)"
             conn.execute("INSERT INTO transactions (emp_name, kind, amount, room_no, note, created_at) VALUES (?,?,?,?,?,?)",
-                (state.get("active_emp"), "income", new_paid, room_no, f"{new_label} - {name_clean}{rem_txt}", datetime.now().strftime("%Y-%m-%d %H:%M")))
+                (state.get("active_emp"), "income", added_cash, room_no, f"{new_label} - {name_clean}{rem_txt}", datetime.now().strftime("%Y-%m-%d %H:%M")))
 
         if send_to_cashier_cb.value and note_clean:
             conn.execute("INSERT INTO shift_notes (emp_name, room_label, note_text, created_at) VALUES (?,?,?,?)",
@@ -151,11 +172,11 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
             parsed.get("gender", ""), job_tf.value, rel_tf.value)
 
     finance_card = ft.Container(
-        padding=10, bgcolor=p.get("card"), border_radius=8, border=ft.border.all(1, p.get("border")),
-        content=ft.Row([
-            ft.Text(f"المدفوع: {r_paid or 0} ج.م", color="#22C55E", weight=ft.FontWeight.BOLD, expand=True),
-            ft.Text(f"المتبقي: {rem_amount} ج.م", color="#F59E0B" if rem_amount > 0 else p.get("sub"), weight=ft.FontWeight.BOLD)
-        ])
+        padding=12, bgcolor=p.get("card"), border_radius=8, border=ft.border.all(1, p.get("border")),
+        content=ft.Column([
+            ft.Row([rate_tf, paid_tf], spacing=8),
+            rem_label
+        ], spacing=8)
     )
 
     render_screen([
@@ -164,26 +185,3 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
         ft.Row([
             ft.ElevatedButton("وجه بطاقة", icon=ft.icons.CAMERA_ALT, on_click=lambda e: fp_front.pick_files(allow_multiple=False), expand=True),
             ft.ElevatedButton("ظهر بطاقة", icon=ft.icons.FLIP_CAMERA_ANDROID, on_click=lambda e: fp_back.pick_files(allow_multiple=False), expand=True),
-            ft.ElevatedButton("جواز سفر", icon=ft.icons.AIRPLANE_TICKET, on_click=lambda e: fp_pass.pick_files(allow_multiple=False), expand=True),
-        ], spacing=6),
-        status_dd,
-        ft.Row([name_tf, ft.IconButton(ft.icons.COPY, on_click=lambda e: copy_text("الاسم", name_tf.value))]),
-        ft.Row([nid_tf, ft.IconButton(ft.icons.COPY, on_click=lambda e: copy_text("الهوية/الجواز", nid_tf.value))]),
-        ft.Row([phone_tf, ft.IconButton(ft.icons.COPY, on_click=lambda e: copy_text("الهاتف", phone_tf.value))]),
-        ft.Row([addr_tf, ft.IconButton(ft.icons.COPY, on_click=lambda e: copy_text("العنوان", addr_tf.value))]),
-        ft.Row([job_tf, rel_tf], spacing=8),
-        finance_card,
-        ft.Row([rate_tf, paid_tf], spacing=8),
-        notes_tf,
-        send_to_cashier_cb,
-        ft.Row([
-            ft.ElevatedButton("حفظ التعديلات", icon=ft.icons.SAVE, bgcolor="#16A34A", color="#FFFFFF", on_click=save_room, expand=True),
-            ft.ElevatedButton("تسجيل مغادرة", icon=ft.icons.EXIT_TO_APP, bgcolor="#DC2626", color="#FFFFFF", on_click=checkout_room, expand=True),
-        ], spacing=8),
-        ft.Divider(),
-        ft.Row([
-            ft.ElevatedButton("نسخ السجل", icon=ft.icons.CONTENT_COPY, on_click=lambda e: copy_text("السجل الحكومي", rec_txt()), expand=True),
-            ft.ElevatedButton("البوابة الحكومية", icon=ft.icons.OPEN_IN_BROWSER, on_click=lambda e: (page.set_clipboard(rec_txt()), page.launch_url(gov_url), notify("تم نسخ السجل وفتح البوابة")), expand=True),
-            ft.ElevatedButton("واتساب الحكومة", icon=ft.icons.SEND, on_click=lambda e: (page.set_clipboard(rec_txt()), page.launch_url(build_whatsapp_url(wa_num, rec_txt())), notify("تم نسخ السجل وفتح واتساب")), expand=True),
-        ], spacing=6)
-    ])
