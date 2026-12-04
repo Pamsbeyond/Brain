@@ -9,9 +9,13 @@ if "certifi" not in sys.modules:
 import flet as ft
 from db import (
     init_db, load_info, get_setting, set_setting, hash_pw,
-    get_storage_dir, get_device_code, check_activation, rebuild_rooms, get_logo_path,
-    get_demo_remaining
+    get_storage_dir, get_device_code, check_activation, rebuild_rooms, get_logo_path
 )
+from db import (
+    init_db, load_info, get_setting, set_setting, hash_pw,
+    get_storage_dir, get_device_code, check_activation, rebuild_rooms, get_logo_path, get_demo_remaining
+)
+
 from ui_rooms import open_room_screen
 from tools import generate_shift_pdf, build_whatsapp_url
 
@@ -162,22 +166,7 @@ def main(page: ft.Page):
                 apply_page_props()
                 show_home()
 
-            demo_banner = []
-            if not check_activation(conn):
-                rem_demo = get_demo_remaining(conn)
-                demo_banner = [
-                    ft.Container(
-                        padding=8, bgcolor="#B45309", border_radius=8,
-                        on_click=lambda e: show_activation(),
-                        content=ft.Row([
-                            ft.Icon(ft.icons.STAR_HALF, color="#FEF08A", size=18),
-                            ft.Text(f"نسخة تجريبية (متبقي {rem_demo} تسكين) — اضغط هنا للتفعيل الكامل", color="#FFFFFF", size=12, weight=ft.FontWeight.BOLD, expand=True),
-                        ])
-                    )
-                ]
-
             render_screen([
-                *demo_banner,
                 ft.Row([
                     logo_widget(34),
                     ft.Text(f"مرحباً، {state.get('active_emp')}", size=16, weight=ft.FontWeight.BOLD, color=p.get("text"), expand=True),
@@ -188,7 +177,7 @@ def main(page: ft.Page):
                     ft.ElevatedButton("الكاشير والملاحظات", icon=ft.icons.POINT_OF_SALE, on_click=lambda e: show_cashier(), expand=True),
                     ft.ElevatedButton("السجل الحكومي", icon=ft.icons.ASSIGNMENT_IND, on_click=lambda e: show_gov_logs(), expand=True)
                 ], spacing=8),
-                                ft.Row([
+                ft.Row([
                     ft.ElevatedButton("الإعدادات", icon=ft.icons.SETTINGS, on_click=lambda e: show_settings(), expand=True),
                     ft.ElevatedButton("تصدير CSV", icon=ft.icons.DOWNLOAD, on_click=lambda e: export_csv(0), expand=True)
                 ], spacing=8),
@@ -200,7 +189,6 @@ def main(page: ft.Page):
                 ], alignment=ft.MainAxisAlignment.SPACE_AROUND),
                 grid
             ])
-
 
         def show_cashier():
             p = palette()
@@ -220,8 +208,9 @@ def main(page: ft.Page):
 
             exp_amt = ft.TextField(label="قيمة المصروف", keyboard_type=ft.KeyboardType.NUMBER, expand=True)
             exp_note = ft.TextField(label="بيان المصروف", expand=True)
+
             note_room_tf = ft.TextField(label="الغرفة/الدور (اختياري)", expand=True)
-            note_body_tf = ft.TextField(label="ملاحظة صيانة أو تنبيه", expand=True)
+            note_body_tf = ft.TextField(label="ملاحظة صيانة أو تنبيه (مثلاً: الدور الأول يحتاج إنارة)", expand=True)
 
             def add_exp(e):
                 try:
@@ -360,3 +349,87 @@ def main(page: ft.Page):
 
         def show_settings():
             h_tf = ft.TextField(label="اسم الفندق", value=get_setting(conn, "hotel_name", info.get("hotel_name", "")))
+            tot_tf = ft.TextField(label="إجمالي عدد الغرف", value=str(get_setting(conn, "total_rooms", info.get("total_rooms", 38))), keyboard_type=ft.KeyboardType.NUMBER)
+            perm_tf = ft.TextField(label="عدد الغرف الدائمة", value=str(get_setting(conn, "permanent_rooms", info.get("permanent_rooms", 20))), keyboard_type=ft.KeyboardType.NUMBER)
+            mgr_tf = ft.TextField(label="رقم واتساب المدير (لاستلام تقارير PDF)", value=get_setting(conn, "manager_whatsapp", info.get("manager_whatsapp", "")), keyboard_type=ft.KeyboardType.PHONE)
+            g_tf = ft.TextField(label="رابط البوابة الحكومية", value=get_setting(conn, "gov_portal_url", info.get("gov_portal_url", "")))
+            w_tf = ft.TextField(label="رقم واتساب التسجيل", value=get_setting(conn, "gov_whatsapp_number", info.get("gov_whatsapp_number", "")))
+            a_tf = ft.TextField(label="مفتاح OCR API", value=get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "helloworld")))
+
+            emps = conn.execute("SELECT id, name FROM employees ORDER BY id").fetchall()
+            it_e = iter(emps)
+            emp1 = next(it_e, (1, ""))
+            emp2 = next(it_e, (2, ""))
+            e1 = ft.TextField(label="الموظف الأول", value=emp1[1])
+            p1 = ft.TextField(label="رقم سري جديد 1", password=True)
+            e2 = ft.TextField(label="الموظف الثاني", value=emp2[1])
+            p2 = ft.TextField(label="رقم سري جديد 2", password=True)
+
+            def on_pick_logo(e: ft.FilePickerResultEvent):
+                if not e.files: return
+                src = next(iter(e.files)).path
+                dst = os.path.join(get_storage_dir(), "custom_logo.png")
+                shutil.copyfile(src, dst)
+                set_setting(conn, "custom_logo_path", dst)
+                notify("تم تحديث شعار الفندق بنجاح!")
+                show_settings()
+
+            fp_logo = ft.FilePicker(on_result=on_pick_logo)
+            page.overlay.append(fp_logo)
+
+            def save_set(e):
+                set_setting(conn, "hotel_name", (h_tf.value or "").strip())
+                set_setting(conn, "manager_whatsapp", (mgr_tf.value or "").strip())
+                set_setting(conn, "gov_portal_url", (g_tf.value or "").strip())
+                set_setting(conn, "gov_whatsapp_number", (w_tf.value or "").strip())
+                set_setting(conn, "ocr_api_key", (a_tf.value or "").strip())
+                if (tot_tf.value or "").strip().isdigit() and (perm_tf.value or "").strip().isdigit():
+                    rebuild_rooms(conn, int(tot_tf.value), int(perm_tf.value))
+                if (e1.value or "").strip():
+                    conn.execute("UPDATE employees SET name=? WHERE id=1", (e1.value.strip(),))
+                if (p1.value or "").strip():
+                    conn.execute("UPDATE employees SET pin_hash=? WHERE id=1", (hash_pw(p1.value.strip()),))
+                if (e2.value or "").strip():
+                    conn.execute("UPDATE employees SET name=? WHERE id=2", (e2.value.strip(),))
+                if (p2.value or "").strip():
+                    conn.execute("UPDATE employees SET pin_hash=? WHERE id=2", (hash_pw(p2.value.strip()),))
+                conn.commit()
+                apply_page_props()
+                notify("تم حفظ الإعدادات وتحديث الغرف")
+                show_home()
+
+            render_screen([
+                nav_header("الإعدادات", show_home),
+                ft.Row([logo_widget(60), ft.ElevatedButton("تغيير شعار الفندق", icon=ft.icons.IMAGE, on_click=lambda e: fp_logo.pick_files(allow_multiple=False), expand=True)], spacing=10),
+                h_tf, mgr_tf, tot_tf, perm_tf, g_tf, w_tf, a_tf,
+                ft.Divider(),
+                e1, p1, e2, p2,
+                ft.ElevatedButton("حفظ", on_click=save_set, width=400)
+            ])
+
+        def export_csv(days=0):
+            try:
+                tag = f"last_{days}d" if days > 0 else "all"
+                out_path = os.path.join(get_storage_dir(), f"hotel_{tag}_{date.today().isoformat()}.csv")
+                q = "SELECT * FROM gov_logs" if days == 0 else f"SELECT * FROM gov_logs WHERE created_at >= '{(datetime.now() - timedelta(days=days)).strftime('%Y-%m-%d')}'"
+                logs = conn.execute(q).fetchall()
+                with open(out_path, "w", newline="", encoding="utf-8-sig") as f:
+                    w = csv.writer(f)
+                    w.writerow(["ID", "الوحدة", "الاسم", "الهوية", "الميلاد", "النوع", "المحافظة", "العنوان", "المهنة", "الديانة/الجنسية", "الهاتف", "الدخول", "الموظف", "الحالة", "التاريخ"])
+                    w.writerows(logs)
+                txt = "\n".join([f"وحدة {r[1]} | {r[2]} | {r[3]} | {r[11]}" for r in logs[:30]])
+                if txt:
+                    page.set_clipboard(txt)
+                    page.launch_url(f"whatsapp://send?text={urllib.parse.quote(txt)}")
+                notify("تم تجهيز التقرير ونسخه وفتح واتساب!")
+            except Exception as ex:
+                notify(f"خطأ: {ex}")
+
+                show_login()
+ 
+    except Exception:
+        page.clean()
+        page.add(ft.Text("App Error: " + traceback.format_exc(), color="red", selectable=True))
+        page.update()
+
+ft.app(target=main)
