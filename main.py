@@ -188,8 +188,21 @@ def main(page: ft.Page):
                     ft.ElevatedButton("الكاشير والملاحظات", icon=ft.icons.POINT_OF_SALE, on_click=lambda e: show_cashier(), expand=True),
                     ft.ElevatedButton("السجل الحكومي", icon=ft.icons.ASSIGNMENT_IND, on_click=lambda e: show_gov_logs(), expand=True)
                 ], spacing=8),
+                                ft.Row([
+                    ft.ElevatedButton("الإعدادات", icon=ft.icons.SETTINGS, on_click=lambda e: show_settings(), expand=True),
+                    ft.ElevatedButton("تصدير CSV", icon=ft.icons.DOWNLOAD, on_click=lambda e: export_csv(0), expand=True)
+                ], spacing=8),
                 ft.Row([
-        def show_cashier():
+                    ft.TextButton("الكل", on_click=lambda e: set_f("all")),
+                    ft.TextButton("شاغرة", on_click=lambda e: set_f("vacant")),
+                    ft.TextButton("مشغولة", on_click=lambda e: set_f("occupied")),
+                    ft.TextButton("تنظيف", on_click=lambda e: set_f("cleaning"))
+                ], alignment=ft.MainAxisAlignment.SPACE_AROUND),
+                grid
+            ])
+
+
+       def show_cashier():
             p = palette()
             last_ho = conn.execute("SELECT created_at FROM handovers ORDER BY id DESC LIMIT 1").fetchone()
             since = last_ho[0] if last_ho else "2000-01-01 00:00"
