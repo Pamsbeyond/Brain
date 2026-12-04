@@ -9,7 +9,10 @@ if "certifi" not in sys.modules:
 import flet as ft
 from db import (
     init_db, load_info, get_setting, set_setting, hash_pw,
-    get_storage_dir, get_device_code, check_activation, rebuild_rooms, get_logo_path
+    get_storage_dir, get_device_code, check_activation, rebuild_rooms, get_logo_path,
+    get_demo_remaining
+)
+
 )
 from ui_rooms import open_room_screen
 from tools import generate_shift_pdf, build_whatsapp_url
