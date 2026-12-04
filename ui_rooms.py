@@ -155,15 +155,16 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
                  parsed.get("governorate", "جواز/أخرى"), (addr_tf.value or "").strip(), (job_tf.value or "").strip(),
                  (rel_tf.value or "").strip(), (phone_tf.value or "").strip(), checkin, state.get("active_emp") or "",
                  "مسجل تلقائياً", datetime.now().strftime("%Y-%m-%d %H:%M")))
-                if status_dd.value == "occupied" 
-                   increment_demo_usage(conn)
+                
 
-        conn.commit()
+                conn.commit()
         if not check_activation(conn):
+            increment_demo_usage(conn)
             notify(f"تم الحفظ! متبقي {get_demo_remaining(conn)} حركات في النسخة التجريبية")
         else:
             notify("تم الحفظ بنجاح")
         show_home()
+
 
 
     def checkout_room(e):
