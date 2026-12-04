@@ -202,7 +202,7 @@ def main(page: ft.Page):
             ])
 
 
-       def show_cashier():
+        def show_cashier():
             p = palette()
             last_ho = conn.execute("SELECT created_at FROM handovers ORDER BY id DESC LIMIT 1").fetchone()
             since = last_ho[0] if last_ho else "2000-01-01 00:00"
