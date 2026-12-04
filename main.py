@@ -424,12 +424,11 @@ def main(page: ft.Page):
                 notify("تم تجهيز التقرير ونسخه وفتح واتساب!")
             except Exception as ex:
                 notify(f"خطأ: {ex}")
-
-                show_login()
- 
+        show_login()
     except Exception:
         page.clean()
         page.add(ft.Text("App Error: " + traceback.format_exc(), color="red", selectable=True))
         page.update()
 
 ft.app(target=main)
+
