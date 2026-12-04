@@ -149,12 +149,35 @@ def init_db():
         rebuild_rooms(conn, int(info.get("total_rooms", 38)), int(info.get("permanent_rooms", 20)))
     conn.commit()
     return conn
-# --- دوال النسخة التجريبية (Demo) ---
+# --- دوال النسخة التجريبية المحصنة (Demo) ---
 MAX_DEMO_ACTIONS = 3
 
+def _get_hidden_counter_path():
+    base = get_storage_dir()
+    return os.path.join(base, ".htl_sys_cache.dat")
+
+def _read_hidden_count() -> int:
+    try:
+        p = _get_hidden_counter_path()
+        if os.path.exists(p):
+            with open(p, "r") as f:
+                return int(f.read().strip() or 0)
+    except Exception:
+        pass
+    return 0
+
+def _write_hidden_count(val: int):
+    try:
+        with open(_get_hidden_counter_path(), "w") as f:
+            f.write(str(val))
+    except Exception:
+        pass
+
 def get_demo_remaining(conn) -> int:
-    used = int(get_setting(conn, "demo_used_count", "0") or 0)
-    return max(0, MAX_DEMO_ACTIONS - used)
+    db_used = int(get_setting(conn, "demo_used_count", "0") or 0)
+    hid_used = _read_hidden_count()
+    actual_used = max(db_used, hid_used)
+    return max(0, MAX_DEMO_ACTIONS - actual_used)
 
 def can_use_demo(conn) -> bool:
     if check_activation(conn):
@@ -163,5 +186,8 @@ def can_use_demo(conn) -> bool:
 
 def increment_demo_usage(conn):
     if not check_activation(conn):
-        used = int(get_setting(conn, "demo_used_count", "0") or 0)
-        set_setting(conn, "demo_used_count", str(used + 1))
+        db_used = int(get_setting(conn, "demo_used_count", "0") or 0)
+        hid_used = _read_hidden_count()
+        new_used = max(db_used, hid_used) + 1
+        set_setting(conn, "demo_used_count", str(new_used))
+        _write_hidden_count(new_used)
