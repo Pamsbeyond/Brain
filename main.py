@@ -152,7 +152,7 @@ def main(page: ft.Page):
                     ], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=2)
                 ))
 
-            def set_f(f):
+                        def set_f(f):
                 state.update({"filter": f})
                 show_home()
 
@@ -163,7 +163,7 @@ def main(page: ft.Page):
                 apply_page_props()
                 show_home()
 
-                        demo_banner = []
+            demo_banner = []
             if not check_activation(conn):
                 rem_demo = get_demo_remaining(conn)
                 demo_banner = [
@@ -176,15 +176,16 @@ def main(page: ft.Page):
                         ])
                     )
                 ]
+
             render_screen([
                 *demo_banner,
                 ft.Row([
                     logo_widget(34),
-
                     ft.Text(f"مرحباً، {state.get('active_emp')}", size=16, weight=ft.FontWeight.BOLD, color=p.get("text"), expand=True),
                     ft.IconButton(ft.icons.BRIGHTNESS_6, icon_color=p.get("accent"), on_click=toggle_theme),
                     ft.IconButton(ft.icons.LOGOUT, icon_color="#EF4444", on_click=lambda e: show_login())
                 ]),
+
                 ft.Row([
                     ft.ElevatedButton("الكاشير والملاحظات", icon=ft.icons.POINT_OF_SALE, on_click=lambda e: show_cashier(), expand=True),
                     ft.ElevatedButton("السجل الحكومي", icon=ft.icons.ASSIGNMENT_IND, on_click=lambda e: show_gov_logs(), expand=True)
