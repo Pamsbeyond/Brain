@@ -109,6 +109,12 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
     fp_pass = ft.FilePicker(on_result=on_ocr_passport)
     page.overlay.extend([fp_front, fp_back, fp_pass])
     def save_room(e):
+                # التحقق من رصيد النسخة التجريبية عند تسكين نزيل (occupied)
+        if status_dd.value == "occupied" and r_status != "occupied":
+            if not can_use_demo(conn):
+                notify("انتهت النسخة التجريبية (10 تسكين)! اضغط على الشريط العلوي لتفعيل النسخة الكاملة.")
+                return
+
         try:
             rate_val = float(rate_tf.value or 0)
             total_paid = 0.0 if status_dd.value == "vacant" else float(paid_tf.value or 0)
@@ -149,9 +155,16 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
                  parsed.get("governorate", "جواز/أخرى"), (addr_tf.value or "").strip(), (job_tf.value or "").strip(),
                  (rel_tf.value or "").strip(), (phone_tf.value or "").strip(), checkin, state.get("active_emp") or "",
                  "مسجل تلقائياً", datetime.now().strftime("%Y-%m-%d %H:%M")))
+                if status_dd.value == "occupied" 
+                   increment_demo_usage(conn)
+
         conn.commit()
-        notify("تم الحفظ بنجاح")
+        if not check_activation(conn):
+            notify(f"تم الحفظ! متبقي {get_demo_remaining(conn)} حركات في النسخة التجريبية")
+        else:
+            notify("تم الحفظ بنجاح")
         show_home()
+
 
     def checkout_room(e):
         out_time = f"خروج: {datetime.now().strftime('%Y-%m-%d %I:%M %p')}"
