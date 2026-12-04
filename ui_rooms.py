@@ -157,7 +157,7 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
                  "مسجل تلقائياً", datetime.now().strftime("%Y-%m-%d %H:%M")))
                 
 
-                conn.commit()
+        conn.commit()
         if not check_activation(conn):
             increment_demo_usage(conn)
             notify(f"تم الحفظ! متبقي {get_demo_remaining(conn)} حركات في النسخة التجريبية")
