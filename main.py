@@ -13,7 +13,6 @@ from db import (
     get_demo_remaining
 )
 
-)
 from ui_rooms import open_room_screen
 from tools import generate_shift_pdf, build_whatsapp_url
 
