@@ -149,3 +149,19 @@ def init_db():
         rebuild_rooms(conn, int(info.get("total_rooms", 38)), int(info.get("permanent_rooms", 20)))
     conn.commit()
     return conn
+# --- دوال النسخة التجريبية (Demo) ---
+MAX_DEMO_ACTIONS = 3
+
+def get_demo_remaining(conn) -> int:
+    used = int(get_setting(conn, "demo_used_count", "0") or 0)
+    return max(0, MAX_DEMO_ACTIONS - used)
+
+def can_use_demo(conn) -> bool:
+    if check_activation(conn):
+        return True
+    return get_demo_remaining(conn) > 0
+
+def increment_demo_usage(conn):
+    if not check_activation(conn):
+        used = int(get_setting(conn, "demo_used_count", "0") or 0)
+        set_setting(conn, "demo_used_count", str(used + 1))
