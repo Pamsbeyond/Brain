@@ -177,10 +177,11 @@ def main(page: ft.Page):
                         ])
                     )
                 ]
-
             render_screen([
+                *demo_banner,
                 ft.Row([
                     logo_widget(34),
+
                     ft.Text(f"مرحباً، {state.get('active_emp')}", size=16, weight=ft.FontWeight.BOLD, color=p.get("text"), expand=True),
                     ft.IconButton(ft.icons.BRIGHTNESS_6, icon_color=p.get("accent"), on_click=toggle_theme),
                     ft.IconButton(ft.icons.LOGOUT, icon_color="#EF4444", on_click=lambda e: show_login())
