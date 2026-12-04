@@ -164,6 +164,20 @@ def main(page: ft.Page):
                 apply_page_props()
                 show_home()
 
+                        demo_banner = []
+            if not check_activation(conn):
+                rem_demo = get_demo_remaining(conn)
+                demo_banner = [
+                    ft.Container(
+                        padding=8, bgcolor="#B45309", border_radius=8,
+                        on_click=lambda e: show_activation(),
+                        content=ft.Row([
+                            ft.Icon(ft.icons.STAR_HALF, color="#FEF08A", size=18),
+                            ft.Text(f"نسخة تجريبية (متبقي {rem_demo} تسكين) — اضغط هنا للتفعيل الكامل", color="#FFFFFF", size=12, weight=ft.FontWeight.BOLD, expand=True),
+                        ])
+                    )
+                ]
+
             render_screen([
                 ft.Row([
                     logo_widget(34),
