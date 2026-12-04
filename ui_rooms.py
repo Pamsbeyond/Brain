@@ -1,6 +1,7 @@
 import flet as ft
 from datetime import datetime
-from db import get_setting
+from db import get_setting, can_use_demo, increment_demo_usage, get_demo_remaining, check_activation
+
 
 try:
     from tools import (
