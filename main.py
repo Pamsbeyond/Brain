@@ -189,3 +189,161 @@ def main(page: ft.Page):
                     ft.ElevatedButton("السجل الحكومي", icon=ft.icons.ASSIGNMENT_IND, on_click=lambda e: show_gov_logs(), expand=True)
                 ], spacing=8),
                 ft.Row([
+        def show_cashier():
+            p = palette()
+            last_ho = conn.execute("SELECT created_at FROM handovers ORDER BY id DESC LIMIT 1").fetchone()
+            since = last_ho[0] if last_ho else "2000-01-01 00:00"
+            inc = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE kind='income' AND created_at > ?", (since,)).fetchone()[0]
+            exp = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE kind='expense' AND created_at > ?", (since,)).fetchone()[0]
+            net = inc - exp
+
+            occ_rows = conn.execute("SELECT room_no, room_label, floor_name, guest_name, rate, paid FROM rooms WHERE status='occupied'").fetchall()
+            unpaid_list = []
+            for r_no, r_lbl, r_flr, g_name, r_rate, r_paid in occ_rows:
+                rem = max(0.0, float(r_rate or 0) - float(r_paid or 0))
+                if rem > 0:
+                    lbl = f"{(r_lbl or f'غرفة {r_no}')} ({r_flr or ''})".strip()
+                    unpaid_list.append((lbl, g_name or "نزيل", rem))
+
+            exp_amt = ft.TextField(label="قيمة المصروف", keyboard_type=ft.KeyboardType.NUMBER, expand=True)
+            exp_note = ft.TextField(label="بيان المصروف", expand=True)
+            note_room_tf = ft.TextField(label="الغرفة/الدور (اختياري)", expand=True)
+            note_body_tf = ft.TextField(label="ملاحظة صيانة أو تنبيه", expand=True)
+
+            def add_exp(e):
+                try:
+                    val = float(exp_amt.value or 0)
+                except ValueError:
+                    return notify("أدخل مبلغاً صحيحاً")
+                if val <= 0:
+                    return
+                conn.execute("INSERT INTO transactions (emp_name, kind, amount, room_no, note, created_at) VALUES (?,?,?,?,?,?)",
+                    (state.get("active_emp"), "expense", val, 0, (exp_note.value or "").strip() or "مصروف عام", datetime.now().strftime("%Y-%m-%d %H:%M")))
+                conn.commit()
+                notify("تم تسجيل المصروف")
+                show_cashier()
+
+            def add_shift_note(e):
+                txt = (note_body_tf.value or "").strip()
+                if not txt:
+                    return notify("اكتب نص الملاحظة أولاً")
+                conn.execute("INSERT INTO shift_notes (emp_name, room_label, note_text, created_at) VALUES (?,?,?,?)",
+                    (state.get("active_emp") or "", (note_room_tf.value or "").strip(), txt, datetime.now().strftime("%Y-%m-%d %H:%M")))
+                conn.commit()
+                notify("تمت إضافة الملاحظة لسجل الكاشير والمدير")
+                show_cashier()
+
+            def resolve_note(nid):
+                conn.execute("UPDATE shift_notes SET is_resolved=1 WHERE id=?", (nid,))
+                conn.commit()
+                show_cashier()
+
+            def build_pdf_and_send(is_handover=False):
+                hotel_name = get_setting(conn, "hotel_name", info.get("hotel_name", "الفندق"))
+                mgr_wa = get_setting(conn, "manager_whatsapp", info.get("manager_whatsapp", ""))
+                txs = conn.execute("SELECT emp_name, kind, amount, note FROM transactions ORDER BY id DESC LIMIT 20").fetchall()
+                active_notes = conn.execute("SELECT room_label, note_text, emp_name FROM shift_notes WHERE is_resolved=0 ORDER BY id DESC").fetchall()
+                recent_logs = conn.execute("SELECT room_no, guest_name, national_id, check_in_date FROM gov_logs ORDER BY id DESC LIMIT 15").fetchall()
+
+                pdf_name = f"shift_report_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf"
+                pdf_path = os.path.join(get_storage_dir(), pdf_name)
+                try:
+                    generate_shift_pdf(pdf_path, hotel_name, get_logo_path(conn), state.get("active_emp") or "", inc, exp, net, txs, unpaid_list, active_notes, recent_logs)
+                except Exception as ex:
+                    notify(f"خطأ في إنشاء PDF: {ex}")
+                    return
+
+                if is_handover:
+                    conn.execute("INSERT INTO handovers (from_emp, cash_amount, note, created_at) VALUES (?,?,?,?)",
+                        (state.get("active_emp"), net, f"تسليم وردية {net}", datetime.now().strftime("%Y-%m-%d %H:%M")))
+                    conn.commit()
+
+                summary_msg = (
+                    f"📊 *تقرير وردية - {hotel_name}*\n"
+                    f"👤 الموظف: {state.get('active_emp')}\n"
+                    f"💰 التحصيل: {inc} | المصروف: {exp} | الصافي: {net} ج.م\n"
+                    f"⚠️ غرف عليها متبقي: {len(unpaid_list)}\n"
+                    f"📝 ملاحظات نشطة: {len(active_notes)}\n"
+                    f"📄 تم حفظ ملف الـ PDF في:\n{pdf_path}"
+                )
+                page.set_clipboard(summary_msg)
+                page.launch_url(build_whatsapp_url(mgr_wa, summary_msg))
+                notify("تم حفظ تقرير PDF وفتح واتساب المدير!")
+                if is_handover:
+                    show_home()
+
+            unpaid_widgets = [
+                ft.Container(padding=8, bgcolor="#451A03", border_radius=8, border=ft.border.all(1, "#F59E0B"),
+                    content=ft.Text(f"⚠️ {u[0]} ({u[1]}): متبقي {u[2]} ج.م", color="#FDE68A", size=12, weight=ft.FontWeight.BOLD))
+                for u in unpaid_list
+            ]
+
+            notes_rows = conn.execute("SELECT id, room_label, note_text, emp_name, created_at FROM shift_notes WHERE is_resolved=0 ORDER BY id DESC").fetchall()
+            notes_widgets = [
+                ft.Container(padding=8, bgcolor=p.get("card"), border_radius=8, border=ft.border.all(1, p.get("border")),
+                    content=ft.Row([
+                        ft.Column([
+                            ft.Text(f"📌 {n[1] + ': ' if n[1] else ''}{n[2]}", color=p.get("text"), size=12, weight=ft.FontWeight.BOLD),
+                            ft.Text(f"بواسطة: {n[3]} | {n[4]}", color=p.get("sub"), size=10)
+                        ], expand=True),
+                        ft.IconButton(ft.icons.CHECK_CIRCLE_OUTLINE, icon_color="#22C55E", tooltip="تم الحل", on_click=lambda e, nid=n[0]: resolve_note(nid))
+                    ]))
+                for n in notes_rows
+            ]
+
+            txs = conn.execute("SELECT emp_name, kind, amount, note FROM transactions ORDER BY id DESC LIMIT 15").fetchall()
+            tx_list = [
+                ft.Container(padding=8, bgcolor=p.get("card"), border_radius=8,
+                    content=ft.Text(f"{'➕' if t[1]=='income' else '➖'} {t[2]} ج.م | {t[3]} ({t[0]})", color="#22C55E" if t[1]=="income" else "#F87171", size=12))
+                for t in txs
+            ]
+
+            render_screen([
+                nav_header("الكاشير والملاحظات", show_home),
+                ft.Container(padding=14, bgcolor=p.get("card"), border_radius=10, content=ft.Column([
+                    ft.Text(f"التحصيل: {inc} ج.م", color="#22C55E", size=16, weight=ft.FontWeight.BOLD),
+                    ft.Text(f"المصروفات: {exp} ج.م", color="#F87171", size=16, weight=ft.FontWeight.BOLD),
+                    ft.Divider(),
+                    ft.Text(f"الصافي بالصندوق: {net} ج.م", color=p.get("accent"), size=18, weight=ft.FontWeight.BOLD)
+                ])),
+                ft.Row([
+                    ft.ElevatedButton("تقرير PDF للمدير", icon=ft.icons.PICTURE_AS_PDF, bgcolor="#0284C7", color="#FFFFFF", on_click=lambda e: build_pdf_and_send(False), expand=True),
+                    ft.ElevatedButton("تسليم الوردية + PDF", icon=ft.icons.SEND, bgcolor="#2563EB", color="#FFFFFF", on_click=lambda e: build_pdf_and_send(True), expand=True),
+                ], spacing=8),
+                *( [ft.Text("مستحقات متبقية على الغرف:", weight=ft.FontWeight.BOLD, color="#F59E0B")] + unpaid_widgets if unpaid_widgets else [] ),
+                ft.Divider(),
+                ft.Text("إضافة مصروف:", weight=ft.FontWeight.BOLD, color=p.get("text")),
+                ft.Row([exp_amt, exp_note], spacing=8),
+                ft.ElevatedButton("تسجيل مصروف", on_click=add_exp, width=400),
+                ft.Divider(),
+                ft.Text("سجل ملاحظات الصيانة والإدارة:", weight=ft.FontWeight.BOLD, color=p.get("text")),
+                ft.Row([note_room_tf, note_body_tf], spacing=8),
+                ft.ElevatedButton("إضافة ملاحظة", icon=ft.icons.NOTE_ADD, on_click=add_shift_note, width=400),
+                *notes_widgets,
+                ft.Divider(),
+                ft.Text("آخر حركات الكاشير:", weight=ft.FontWeight.BOLD, color=p.get("text")),
+                *tx_list
+            ])
+
+        def show_gov_logs():
+            p = palette()
+            logs = conn.execute("SELECT room_no, guest_name, national_id, governorate, check_in_date FROM gov_logs ORDER BY id DESC LIMIT 30").fetchall()
+            items = [ft.Container(padding=10, bgcolor=p.get("card"), border_radius=8, content=ft.Row([
+                ft.Column([
+                    ft.Text(f"وحدة {l[0]} - {l[1]}", weight=ft.FontWeight.BOLD, color=p.get("text")),
+                    ft.Text(f"هوية: {l[2]} | {l[3]} | {l[4]}", size=12, color=p.get("sub"))
+                ], expand=True),
+                ft.IconButton(ft.icons.COPY, icon_color=p.get("accent"), on_click=lambda e, nid=l[2]: copy_text("رقم الهوية", nid))
+            ])) for l in logs]
+            render_screen([
+                nav_header("السجل الحكومي", show_home),
+                ft.Row([
+                    ft.ElevatedButton("تقرير اليوم", on_click=lambda e: export_csv(1), expand=True),
+                    ft.ElevatedButton("أسبوعي", on_click=lambda e: export_csv(7), expand=True),
+                    ft.ElevatedButton("شهري", on_click=lambda e: export_csv(30), expand=True)
+                ], spacing=6),
+                *(items if items else [ft.Text("لا توجد سجلات", color=p.get("sub"))])
+            ])
+
+        def show_settings():
+            h_tf = ft.TextField(label="اسم الفندق", value=get_setting(conn, "hotel_name", info.get("hotel_name", "")))
