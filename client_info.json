@@ -1,11 +1,11 @@
 {
-  "hotel_name": "فندق اسبلنديد",
-  "app_title": "نظام إدارة الفندق",
+  "hotel_name": "نزّلي",
+  "app_title": "نزّلي",
   "total_rooms": 38,
   "permanent_rooms": 20,
   "gov_portal_url": "https://www.digital.gov.eg",
   "gov_whatsapp_number": "201000000000",
   "ocr_api_key": "K8559113771752988957",
-  "emp1_name": "خالد",
-  "emp2_name": "فواز"
+  "emp1_name": "1",
+  "emp2_name": "2"
 }
