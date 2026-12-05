@@ -257,13 +257,31 @@ def main(page: ft.Page):
                 conn.execute("UPDATE shift_notes SET is_resolved=1 WHERE id=?", (nid,))
                 conn.commit()
                 show_cashier()
-
+            
             def build_pdf_and_send(is_handover=False):
                 hotel_name = get_setting(conn, "hotel_name", info.get("hotel_name", "الفندق"))
                 mgr_wa = get_setting(conn, "manager_whatsapp", info.get("manager_whatsapp", ""))
                 txs = conn.execute("SELECT emp_name, kind, amount, note FROM transactions ORDER BY id DESC LIMIT 20").fetchall()
                 active_notes = conn.execute("SELECT room_label, note_text, emp_name FROM shift_notes WHERE is_resolved=0 ORDER BY id DESC").fetchall()
                 recent_logs = conn.execute("SELECT room_no, guest_name, national_id, check_in_date FROM gov_logs ORDER BY id DESC LIMIT 15").fetchall()
+
+                # جلب تفاصيل مصاريف الوردية الحالية
+                shift_exps = conn.execute("SELECT note, amount FROM transactions WHERE kind='expense' AND created_at > ?", (since,)).fetchall()
+                exp_details = "\n".join([f"• {e[0]}: {e[1]:,.0f} ج.م" for e in shift_exps]) if shift_exps else "• لا توجد مصروفات"
+
+                # جلب تفاصيل المتبقي على النزلاء
+                total_unpaid = sum(u[2] for u in unpaid_list)
+                unpaid_details = "\n".join([f"• {u[0]} ({u[1]}): متبقي *{u[2]:,.0f} ج.م*" for u in unpaid_list]) if unpaid_list else "• لا توجد مبالغ متبقية"
+
+                # جلب ملاحظات الصيانة والإدارة النشطة
+                notes_details = "\n".join([f"• {n[0] + ': ' if n[0] else ''}{n[1]}" for n in active_notes]) if active_notes else "• لا توجد ملاحظات"
+
+                # حساب إحصائيات الغرف الحالية
+                all_rooms = conn.execute("SELECT status, room_type FROM rooms").fetchall()
+                occ_perm = sum(1 for r in all_rooms if r[0] == "occupied" and r[1] == "permanent")
+                occ_daily = sum(1 for r in all_rooms if r[0] == "occupied" and r[1] != "permanent")
+                vac_cnt = sum(1 for r in all_rooms if r[0] == "vacant")
+                cln_cnt = sum(1 for r in all_rooms if r[0] == "cleaning")
 
                 pdf_name = f"shift_report_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf"
                 pdf_path = os.path.join(get_storage_dir(), pdf_name)
@@ -278,19 +296,42 @@ def main(page: ft.Page):
                         (state.get("active_emp"), net, f"تسليم وردية {net}", datetime.now().strftime("%Y-%m-%d %H:%M")))
                     conn.commit()
 
+                now_str = datetime.now().strftime("%Y-%m-%d | %I:%M %p")
+                title_lbl = "تقرير تسليم الوردية الشامل" if is_handover else "تقرير متابعة الوردية الشامل"
+
                 summary_msg = (
-                    f"📊 *تقرير وردية - {hotel_name}*\n"
-                    f"👤 الموظف: {state.get('active_emp')}\n"
-                    f"💰 التحصيل: {inc} | المصروف: {exp} | الصافي: {net} ج.م\n"
-                    f"⚠️ غرف عليها متبقي: {len(unpaid_list)}\n"
-                    f"📝 ملاحظات نشطة: {len(active_notes)}\n"
-                    f"📄 تم حفظ ملف الـ PDF في:\n{pdf_path}"
+                    f"📊 *{title_lbl}*\n"
+                    f"🏨 *المنشأة:* {hotel_name}\n"
+                    f"👤 *الموظف:* {state.get('active_emp')}\n"
+                    f"📅 *التوقيت:* {now_str}\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"💰 *الملخص المالي (الكاشير):*\n"
+                    f"• إجمالي التحصيل: *{inc:,.0f} ج.م*\n"
+                    f"• إجمالي المصروفات: *{exp:,.0f} ج.م*\n"
+                    f"✅ *صافي الصندوق:* *{net:,.0f} ج.م*\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🧾 *تفاصيل مصاريف الوردية:*\n"
+                    f"{exp_details}\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"⚠️ *المبالغ المتبقية على النزلاء:*\n"
+                    f"{unpaid_details}\n"
+                    f"📌 *إجمالي المتبقي:* *{total_unpaid:,.0f} ج.م*\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"📝 *ملاحظات الصيانة والإدارة:*\n"
+                    f"{notes_details}\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🛏️ *حالة الغرف الآن:*\n"
+                    f"• مشغولة: *{occ_perm + occ_daily}* ({occ_perm} دائم + {occ_daily} يومي)\n"
+                    f"• شاغرة: *{vac_cnt}* | تنظيف: *{cln_cnt}*\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"📄 *تم حفظ نسخة PDF على الهاتف:*\n{pdf_name}"
                 )
                 page.set_clipboard(summary_msg)
                 page.launch_url(build_whatsapp_url(mgr_wa, summary_msg))
-                notify("تم حفظ تقرير PDF وفتح واتساب المدير!")
+                notify("تم حفظ تقرير PDF ونسخ التقرير الشامل وفتح واتساب المدير!")
                 if is_handover:
                     show_home()
+
 
             unpaid_widgets = [
                 ft.Container(padding=8, bgcolor="#451A03", border_radius=8, border=ft.border.all(1, "#F59E0B"),
