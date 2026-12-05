@@ -191,3 +191,73 @@ th{{background:#e2e8f0}}
     with open(html_path, "w", encoding="utf-8") as f:
         f.write(html)
     return html_path
+
+import os
+import urllib.parse
+from datetime import datetime
+import flet as ft
+
+def send_and_save_shift_report(
+    page: ft.Page,
+    manager_phone: str,
+    hotel_name: str,
+    employee_name: str,
+    daily_income: float,
+    permanent_income: float,
+    total_expenses: float,
+    expenses_list: list,
+    pending_list: list,
+    occupied_count: int,
+    vacant_count: int,
+    cleaning_count: int
+):
+    net_cash = (daily_income + permanent_income) - total_expenses
+    total_pending = sum(item[1] for item in pending_list)
+    
+    now = datetime.now()
+    date_str = now.strftime("%Y-%m-%d")
+    time_str = now.strftime("%I:%M %p")
+
+    expenses_text = "\n".join([f"• {name}: {amount:,.0f} ج.م" for name, amount in expenses_list]) if expenses_list else "• لا توجد مصروفات مسجلة"
+    pending_text = "\n".join([f"• {guest}: متبقي *{amount:,.0f} ج.م*" for guest, amount in pending_list]) if pending_list else "• لا توجد مبالغ متبقية"
+
+    report = f"""📊 *تقرير تسليم الوردية الشامل*
+🏨 *المنشأة:* {hotel_name}
+👤 *الموظف المسؤول:* {employee_name}
+📅 *التاريخ:* {date_str} | ⏰ *الوقت:* {time_str}
+━━━━━━━━━━━━━━━━━━━━
+
+💰 *أولاً: الملخص المالي (الكاشير)*
+• إجمالي التحصيل اليومي: *{daily_income:,.0f} ج.م*
+• تحصيل المقيمين الدائمين: *{permanent_income:,.0f} ج.م*
+• إجمالي المصروفات: *{total_expenses:,.0f} ج.م*
+✅ *صافي العهدة في الصندوق:* *{net_cash:,.0f} ج.م*
+
+━━━━━━━━━━━━━━━━━━━━
+🧾 *ثانياً: تفاصيل المصروفات*
+{expenses_text}
+
+━━━━━━━━━━━━━━━━━━━━
+⚠️ *ثالثاً: المبالغ المتبقية (الآجل على النزلاء)*
+{pending_text}
+📌 *إجمالي المتبقي بالخارج:* *{total_pending:,.0f} ج.م*
+
+━━━━━━━━━━━━━━━━━━━━
+🛏️ *رابعاً: حالة الإشغال الآن*
+• الغرف المشغولة: *{occupied_count} غرفة*
+• الغرف الشاغرة: *{vacant_count} غرفة*
+• غرف تحتاج نظافة/صيانة: *{cleaning_count} غرفة*
+
+━━━━━━━━━━━━━━━━━━━━
+🔒 _تم إصدار التقرير آلياً من نظام نُزُلي (بدون إنترنت - محفوظ على الهاتف)_"""
+
+    os.makedirs("shift_reports", exist_ok=True)
+    file_name = f"shift_reports/report_{now.strftime('%Y%m%d_%H%M%S')}.txt"
+    with open(file_name, "w", encoding="utf-8") as f:
+        f.write(report)
+
+    clean_phone = "".join(filter(str.isdigit, str(manager_phone)))
+    encoded_text = urllib.parse.quote(report)
+    whatsapp_url = f"https://wa.me{clean_phone}?text={encoded_text}"
+    
+    page.launch_url(whatsapp_url)
