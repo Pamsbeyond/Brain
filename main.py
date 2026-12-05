@@ -50,10 +50,28 @@ def main(page: ft.Page):
         def render_screen(controls):
             p = palette()
             page.clean()
-            page.padding = 14
+            page.padding = 0
             page.bgcolor = p.get("bg")
-            page.add(ft.Column(controls, spacing=12, scroll=ft.ScrollMode.AUTO, expand=True))
+            base_dir = os.path.dirname(os.path.abspath(__file__))
+            bg_path = os.path.join(base_dir, "assets", "bg.jpg")
+            
+            content_col = ft.Container(
+                padding=14,
+                expand=True,
+                content=ft.Column(controls, spacing=12, scroll=ft.ScrollMode.AUTO, expand=True)
+            )
+            
+            if os.path.exists(bg_path):
+                page.add(
+                    ft.Stack([
+                        ft.Image(src=bg_path, fit=ft.ImageFit.COVER, opacity=0.18, expand=True),
+                        content_col
+                    ], expand=True)
+                )
+            else:
+                page.add(content_col)
             page.update()
+
 
         def nav_header(title, back_fn):
             p = palette()
