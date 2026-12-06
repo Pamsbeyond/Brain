@@ -195,3 +195,41 @@ def build_whatsapp_url(phone_number: str, message_text: str):
         return f"whatsapp://send?phone={clean_phone}&text={encoded_msg}"
     return f"whatsapp://send?text={encoded_msg}"
 
+def generate_shift_pdf(out_path: str, hotel_name: str, logo_path: str, emp_name: str, inc: float, exp: float, net: float, txs: list, unpaid_rooms: list, notes: list, logs: list):
+    html_path = out_path.replace(".pdf", ".html")
+    unpaid_html = "".join([f"<li><b>{r_lbl}</b> ({g_name}): متبقي <span style='color:#d97706'>{rem}</span></li>" for r_lbl, g_name, rem in unpaid_rooms]) or "<li>لا توجد مستحقات متبقية</li>"
+    notes_html = "".join([f"<li><b>[{n_room}]</b> {n_txt} <i>({n_emp})</i></li>" if n_room else f"<li>{n_txt} <i>({n_emp})</i></li>" for n_room, n_txt, n_emp in notes]) or "<li>لا توجد ملاحظات</li>"
+    txs_html = "".join([f"<tr><td>{t_emp}</td><td>{'تحصيل +' if t_kind=='income' else 'مصروف -'}</td><td>{t_amt}</td><td>{t_note}</td></tr>" for t_emp, t_kind, t_amt, t_note in txs[:25]])
+    logs_html = "".join([f"<tr><td>{r_no}</td><td>{g_name}</td><td>{nid}</td><td>{c_in}</td></tr>" for r_no, g_name, nid, c_in in logs[:20]])
+
+    html = f"""<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head><meta charset="utf-8"><title>تقرير وردية - {hotel_name}</title>
+<style>
+body{{font-family:Tahoma,Arial,sans-serif;padding:20px;background:#f8fafc;color:#0f172a}}
+.box{{background:#fff;padding:16px;border-radius:10px;border:1px solid #cbd5e1;margin-bottom:14px}}
+h2,h3{{margin:0 0 10px 0;color:#1e3a8a}}
+.summary{{display:flex;justify-content:space-around;background:#eff6ff;padding:12px;border-radius:8px;font-weight:bold}}
+table{{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}}
+th,td{{border:1px solid #cbd5e1;padding:6px;text-align:right}}
+th{{background:#e2e8f0}}
+</style></head>
+<body>
+<div class="box">
+  <h2>تقرير وردية وكاشير - {hotel_name}</h2>
+  <p>الموظف المسؤول: <b>{emp_name}</b> | التاريخ: {datetime.now().strftime('%Y-%m-%d %I:%M %p')}</p>
+  <div class="summary">
+    <span style="color:#16a34a">التحصيل: {inc}</span>
+    <span style="color:#dc2626">المصروفات: {exp}</span>
+    <span style="color:#2563eb">صافي الصندوق: {net}</span>
+  </div>
+</div>
+<div class="box"><h3>مستحقات متبقية على الغرف</h3><ul>{unpaid_html}</ul></div>
+<div class="box"><h3>ملاحظات الصيانة والإدارة</h3><ul>{notes_html}</ul></div>
+<div class="box"><h3>حركات الكاشير الأخيرة</h3><table><tr><th>الموظف</th><th>النوع</th><th>المبلغ</th><th>البيان</th></tr>{txs_html}</table></div>
+<div class="box"><h3>سجل النزلاء الجدد</h3><table><tr><th>الوحدة</th><th>الاسم</th><th>الهوية/الجواز</th><th>الدخول</th></tr>{logs_html}</table></div>
+</body></html>"""
+
+    with open(html_path, "w", encoding="utf-8") as f:
+        f.write(html)
+    return html_path
