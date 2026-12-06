@@ -15,6 +15,7 @@ from db import (
 from ui_rooms import open_room_screen
 from tools import generate_shift_pdf, build_whatsapp_url
 from lang import tr
+from reports import open_cashier_screen
 from reports import build_period_card
  
 CURRENCIES = {
@@ -267,7 +268,7 @@ def main(page: ft.Page):
                 grid
             ])
         def show_cashier():
-            open_cashier_screen(page, conn, info, state, palette(), get_curr(), notify, render_screen, nav_header, show_home)    
+            open_cashier_screen(page, conn, info, state, palette(), get_curr(), notify, render_screen, nav_header, show_home)
 
         def show_gov_logs():
             p = palette()
