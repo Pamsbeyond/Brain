@@ -366,7 +366,7 @@ def main(page: ft.Page):
                 ft.ElevatedButton("Backup DB / نسخة احتياطية", icon=ft.icons.BACKUP, bgcolor="#0284C7", color="#FFFFFF", on_click=backup_database, width=400),
                 h_tf, curr_dd, mgr_tf, tot_tf, perm_tf, g_tf, w_tf, a_tf, e1, p1, e2, p2,
                 ft.ElevatedButton(tr(lang, "save_btn"), on_click=save_set, width=400)
-                ft.Row([ft.Text(f"PC Link: {get_pc_link()}", size=12, expand=True), ft.IconButton(ft.icons.COPY, on_click=lambda e: copy_text("PC Link", get_pc_link()))]),
+                ([ft.Text(f"PC Link: {get_pc_link()}", size=12, expand=True), ft.IconButton(ft.icons.COPY, on_click=lambda e: copy_text("PC Link", get_pc_link()))]),
 
             ])
 
