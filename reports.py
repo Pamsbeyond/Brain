@@ -60,7 +60,6 @@ def open_cashier_screen(page, conn, info, state, p, curr, notify, render_screen,
         if rem > 0:
             lbl = f"{(r_lbl or f'Room {r_no}')} ({r_flr or ''})".strip()
             unpaid_list.append((lbl, g_name or "Guest", rem))
-
     exp_amt = ft.TextField(label="Expense", keyboard_type=ft.KeyboardType.NUMBER, expand=True)
     exp_note = ft.TextField(label="Note", expand=True)
     note_room_tf = ft.TextField(label="Room", expand=True)
@@ -150,3 +149,14 @@ def open_cashier_screen(page, conn, info, state, p, curr, notify, render_screen,
         ])),
         ft.Row([
             ft.ElevatedButton(tr(lang, "pdf_mgr"), icon=ft.icons.PICTURE_AS_PDF, bgcolor="#0284C7", color="#FFFFFF", on_click=lambda e: build_pdf_and_send(False), expand=True),
+            ft.ElevatedButton(tr(lang, "handover_btn"), icon=ft.icons.SEND, bgcolor="#2563EB", color="#FFFFFF", on_click=lambda e: build_pdf_and_send(True), expand=True),
+        ], spacing=8),
+        *unpaid_widgets,
+        ft.Row([exp_amt, exp_note], spacing=8),
+        ft.ElevatedButton("Add Expense / تسجيل مصروف", on_click=add_exp, width=400),
+        ft.Row([note_room_tf, note_body_tf], spacing=8),
+        ft.ElevatedButton("Add Note / إضافة ملاحظة", icon=ft.icons.NOTE_ADD, on_click=add_shift_note, width=400),
+        *notes_widgets,
+        *tx_list
+    ])
+ 
