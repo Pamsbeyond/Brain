@@ -315,6 +315,17 @@ def main(page: ft.Page):
                 set_setting(conn, "custom_logo_path", dst)
                 notify("Logo Updated!")
                 show_settings()
+                
+            def get_pc_link():
+                import socket
+                try:
+                    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                    s.connect(("10.255.255.255", 1))
+                    ip = s.getsockname()[0]
+                    s.close()
+                    return f"http://{ip}:8550"
+                except Exception:
+                    return "http://localhost:8550"
 
             def backup_database(e):
                 try:
@@ -355,6 +366,8 @@ def main(page: ft.Page):
                 ft.ElevatedButton("Backup DB / نسخة احتياطية", icon=ft.icons.BACKUP, bgcolor="#0284C7", color="#FFFFFF", on_click=backup_database, width=400),
                 h_tf, curr_dd, mgr_tf, tot_tf, perm_tf, g_tf, w_tf, a_tf, e1, p1, e2, p2,
                 ft.ElevatedButton(tr(lang, "save_btn"), on_click=save_set, width=400)
+                ft.Row([ft.Text(f"PC Link: {get_pc_link()}", size=12, expand=True), ft.IconButton(ft.icons.COPY, on_click=lambda e: copy_text("PC Link", get_pc_link()))]),
+
             ])
 
         def export_csv(days=0):
@@ -381,5 +394,10 @@ def main(page: ft.Page):
         page.add(ft.Text("App Error: " + traceback.format_exc(), color="red", selectable=True))
         page.update()
 
-ft.app(target=main)
+if __name__ == "__main__":
+    if "--web" in sys.argv:
+        ft.app(target=main, view=ft.AppView.WEB_BROWSER, host="0.0.0.0", port=8550)
+    else:
+        ft.app(target=main)
+
 
