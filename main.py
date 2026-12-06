@@ -404,6 +404,8 @@ def main(page: ft.Page):
             render_screen([
                 nav_header(tr(lang, "cashier_btn"), show_home),
                 kpi_card,
+                period_card,
+
                 ft.Container(padding=14, bgcolor=p.get("card"), border_radius=10, content=ft.Column([
                     ft.Text(f"{tr(lang, 'income_lbl')} {inc:,.0f} {curr}", color="#22C55E", size=16, weight=ft.FontWeight.BOLD),
                     ft.Text(f"{tr(lang, 'expense_lbl')} {exp:,.0f} {curr}", color="#F87171", size=16, weight=ft.FontWeight.BOLD),
