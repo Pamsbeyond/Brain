@@ -12,19 +12,6 @@ def get_storage_dir():
     os.makedirs(d, exist_ok=True)
     return d
 
-    for path in candidates:
-        if path:
-            try:
-                os.makedirs(path, exist_ok=True)
-                test_file = os.path.join(path, ".w")
-                with open(test_file, "w") as f:
-                    f.write("1")
-                os.remove(test_file)
-                return path
-            except Exception:
-                continue
-    return "/tmp"
-
 def get_db_path():
     return os.path.join(get_storage_dir(), "hotel_manager.db")
 
@@ -85,6 +72,31 @@ def check_activation(conn, input_key=""):
         return True
     return False
 
+def add_room_charge(conn, room_no, category, item_name, amount, emp_name, created_at):
+    conn.execute(
+        "INSERT INTO room_charges (room_no, category, item_name, amount, emp_name, created_at) VALUES (?,?,?,?,?,?)",
+        (room_no, category, item_name, float(amount), emp_name, created_at)
+    )
+    conn.commit()
+
+def get_room_charges(conn, room_no):
+    return conn.execute(
+        "SELECT id, category, item_name, amount, created_at FROM room_charges WHERE room_no=? ORDER BY id DESC",
+        (room_no,)
+    ).fetchall()
+
+def get_room_charges_total(conn, room_no):
+    row = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM room_charges WHERE room_no=?", (room_no,)).fetchone()
+    return float(row[0] if row else 0.0)
+
+def delete_room_charge(conn, charge_id):
+    conn.execute("DELETE FROM room_charges WHERE id=?", (charge_id,))
+    conn.commit()
+
+def clear_room_charges(conn, room_no):
+    conn.execute("DELETE FROM room_charges WHERE room_no=?", (room_no,))
+    conn.commit()
+
 def rebuild_rooms(conn, total_rooms, permanent_rooms):
     total = max(1, int(total_rooms))
     perm = max(0, min(total, int(permanent_rooms)))
@@ -117,6 +129,9 @@ def init_db():
             id_photo_path TEXT, id_back_photo_path TEXT DEFAULT '', check_in_date TEXT,
             due_date TEXT, rate REAL DEFAULT 0, paid REAL DEFAULT 0, notes TEXT,
             room_label TEXT DEFAULT '', floor_name TEXT DEFAULT '')""",
+        """CREATE TABLE IF NOT EXISTS room_charges (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, room_no INTEGER, category TEXT,
+            item_name TEXT, amount REAL DEFAULT 0, emp_name TEXT, created_at TEXT)""",
         "CREATE TABLE IF NOT EXISTS transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, emp_name TEXT, kind TEXT, amount REAL, room_no INTEGER, note TEXT, created_at TEXT)",
         "CREATE TABLE IF NOT EXISTS handovers (id INTEGER PRIMARY KEY AUTOINCREMENT, from_emp TEXT, cash_amount REAL, note TEXT, created_at TEXT)",
         "CREATE TABLE IF NOT EXISTS shift_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, emp_name TEXT, room_label TEXT, note_text TEXT, is_resolved INTEGER DEFAULT 0, created_at TEXT)",
@@ -128,7 +143,6 @@ def init_db():
     ]:
         conn.execute(q)
 
-    # ترقية الجداول القديمة تلقائياً بدون فقدان البيانات
     for col_sql in [
         "ALTER TABLE rooms ADD COLUMN room_label TEXT DEFAULT ''",
         "ALTER TABLE rooms ADD COLUMN floor_name TEXT DEFAULT ''",
