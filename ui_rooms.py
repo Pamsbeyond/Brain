@@ -116,8 +116,9 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
             ft.Text(f"{tr(lang, 'srv_total')} {extra_total:,.0f} {curr}", weight=ft.FontWeight.BOLD, color="#38BDF8", size=13)
         ], spacing=6)
     )
-        def on_ocr_front(e: ft.FilePickerResultEvent):
-        if not e.files: return
+    def on_ocr_front(e: ft.FilePickerResultEvent):
+        if not e.files:
+            return
         notify("Scanning ID Front...")
         res = extract_id_from_image(next(iter(e.files)).path, get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "helloworld")))
         if res.get("ok"):
@@ -130,7 +131,8 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
             notify(f"Error: {res.get('text', '')}")
 
     def on_ocr_back(e: ft.FilePickerResultEvent):
-        if not e.files: return
+        if not e.files:
+            return
         notify("Scanning ID Back...")
         res = extract_id_back_from_image(next(iter(e.files)).path, get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "helloworld")))
         if res.get("ok"):
@@ -142,7 +144,8 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
             notify(f"Error: {res.get('text', '')}")
 
     def on_ocr_passport(e: ft.FilePickerResultEvent):
-        if not e.files: return
+        if not e.files:
+            return
         notify("Scanning Global Passport/ID...")
         res = extract_passport_from_image(next(iter(e.files)).path, get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "helloworld")))
         if res.get("ok"):
@@ -257,4 +260,4 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
             ft.ElevatedButton(tr(lang, "gov_portal"), icon=ft.icons.OPEN_IN_BROWSER, on_click=lambda e: (page.set_clipboard(rec_txt()), page.launch_url(gov_url), notify("Copied & Opened")), expand=True),
             ft.ElevatedButton(tr(lang, "gov_wa"), icon=ft.icons.SEND, on_click=lambda e: (page.set_clipboard(rec_txt()), page.launch_url(build_whatsapp_url(wa_num, rec_txt())), notify("Copied & Opened")), expand=True),
         ], spacing=6)
-    )
+    ])
