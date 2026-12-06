@@ -45,7 +45,10 @@ def main(page: ft.Page):
             page.title = str(get_setting(conn, "hotel_name", info.get("hotel_name", tr(lang, "app_title"))))
             page.rtl = (lang == "ar")
             page.theme_mode = ft.ThemeMode.LIGHT if state.get("theme") == "light" else ft.ThemeMode.DARK
+            page.theme = ft.Theme(color_scheme_seed="#0EA5E9", use_material3=True)
+            page.dark_theme = ft.Theme(color_scheme_seed="#38BDF8", use_material3=True)
         apply_page_props()
+
 
         def toggle_lang(refresh_fn):
             new_l = "en" if state.get("lang", "ar") == "ar" else "ar"
@@ -72,8 +75,22 @@ def main(page: ft.Page):
 
         def palette():
             if state.get("theme") == "light":
-                return {"bg": "#F1F5F9", "card": "#FFFFFF", "border": "#CBD5E1", "text": "#0F172A", "sub": "#475569", "accent": "#2563EB"}
-            return {"bg": "#081226", "card": "#101E38", "border": "#1E3A6E", "text": "#F8FAFC", "sub": "#94A3B8", "accent": "#38BDF8"}
+                return {
+                    "bg": "#F8FAFC",
+                    "card": "#FFFFFF",
+                    "border": "#E2E8F0",
+                    "text": "#0F172A",
+                    "sub": "#64748B",
+                    "accent": "#0284C7"
+                }
+            return {
+                "bg": "#090D16",
+                "card": "#111827",
+                "border": "#1F2937",
+                "text": "#F9FAFB",
+                "sub": "#9CA3AF",
+                "accent": "#38BDF8"
+            }
 
         def render_screen(controls):
             p = palette()
