@@ -382,3 +382,106 @@ def main(page: ft.Page):
             ])) for l in logs]
             render_screen([
                 nav_header(tr(lang, "gov_btn"), show_home),
+                ft.Row([
+                    ft.ElevatedButton("Today", on_click=lambda e: export_csv(1), expand=True),
+                    ft.ElevatedButton("7d", on_click=lambda e: export_csv(7), expand=True),
+                    ft.ElevatedButton("30d", on_click=lambda e: export_csv(30), expand=True)
+                ], spacing=6),
+                *(items if items else [ft.Text("No records", color=p.get("sub"))])
+            ])
+
+        def show_settings():
+            lang = state.get("lang", "ar")
+            h_tf = ft.TextField(label="Hotel Name / اسم الفندق", value=get_setting(conn, "hotel_name", info.get("hotel_name", "")))
+            curr_dd = ft.Dropdown(label="Currency / العملة", value=get_setting(conn, "currency_code", "EGP"), options=[
+                ft.dropdown.Option("EGP", "EGP - جنيه مصري"), ft.dropdown.Option("SAR", "SAR - ريال سعودي"),
+                ft.dropdown.Option("AED", "AED - درهم إماراتي"), ft.dropdown.Option("USD", "USD - دولار أمريكي"),
+                ft.dropdown.Option("EUR", "EUR - يورو أوروبي"), ft.dropdown.Option("KWD", "KWD - دينار كويتي"),
+            ])
+            tot_tf = ft.TextField(label="Total Rooms", value=str(get_setting(conn, "total_rooms", info.get("total_rooms", 38))), keyboard_type=ft.KeyboardType.NUMBER)
+            perm_tf = ft.TextField(label="Permanent Rooms", value=str(get_setting(conn, "permanent_rooms", info.get("permanent_rooms", 20))), keyboard_type=ft.KeyboardType.NUMBER)
+            mgr_tf = ft.TextField(label="Manager WhatsApp", value=get_setting(conn, "manager_whatsapp", info.get("manager_whatsapp", "")), keyboard_type=ft.KeyboardType.PHONE)
+            g_tf = ft.TextField(label="Portal URL", value=get_setting(conn, "gov_portal_url", info.get("gov_portal_url", "")))
+            w_tf = ft.TextField(label="Registry WhatsApp", value=get_setting(conn, "gov_whatsapp_number", info.get("gov_whatsapp_number", "")))
+            a_tf = ft.TextField(label="OCR API Key", value=get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "helloworld")))
+            emps = conn.execute("SELECT id, name FROM employees ORDER BY id").fetchall()
+            e1 = ft.TextField(label="Staff 1", value=emps[0][1] if len(emps) > 0 else "")
+            p1 = ft.TextField(label="PIN 1", password=True)
+            e2 = ft.TextField(label="Staff 2", value=emps[1][1] if len(emps) > 1 else "")
+            p2 = ft.TextField(label="PIN 2", password=True)
+
+            def on_pick_logo(e: ft.FilePickerResultEvent):
+                if not e.files: return
+                dst = os.path.join(get_storage_dir(), "custom_logo.png")
+                shutil.copyfile(next(iter(e.files)).path, dst)
+                set_setting(conn, "custom_logo_path", dst)
+                notify("Logo Updated!")
+                show_settings()
+
+            def backup_database(e):
+                try:
+                    bak_name = f"hotel_backup_{datetime.now().strftime('%Y%m%d_%H%M')}.db"
+                    shutil.copyfile(get_db_path(), os.path.join(get_storage_dir(), bak_name))
+                    notify(f"Backup Saved: {bak_name}")
+                except Exception as ex:
+                    notify(f"Error: {ex}")
+
+            fp_logo = ft.FilePicker(on_result=on_pick_logo)
+            page.overlay.append(fp_logo)
+
+            def save_set(e):
+                set_setting(conn, "hotel_name", (h_tf.value or "").strip())
+                c_code = curr_dd.value or "EGP"
+                c_ar, c_en = CURRENCIES.get(c_code, ("ج.م", "EGP"))
+                set_setting(conn, "currency_code", c_code)
+                set_setting(conn, "currency_ar", c_ar)
+                set_setting(conn, "currency_en", c_en)
+                set_setting(conn, "manager_whatsapp", (mgr_tf.value or "").strip())
+                set_setting(conn, "gov_portal_url", (g_tf.value or "").strip())
+                set_setting(conn, "gov_whatsapp_number", (w_tf.value or "").strip())
+                set_setting(conn, "ocr_api_key", (a_tf.value or "").strip())
+                if (tot_tf.value or "").strip().isdigit() and (perm_tf.value or "").strip().isdigit():
+                    rebuild_rooms(conn, int(tot_tf.value), int(perm_tf.value))
+                if (e1.value or "").strip(): conn.execute("UPDATE employees SET name=? WHERE id=1", (e1.value.strip(),))
+                if (p1.value or "").strip(): conn.execute("UPDATE employees SET pin_hash=? WHERE id=1", (hash_pw(p1.value.strip()),))
+                if (e2.value or "").strip(): conn.execute("UPDATE employees SET name=? WHERE id=2", (e2.value.strip(),))
+                if (p2.value or "").strip(): conn.execute("UPDATE employees SET pin_hash=? WHERE id=2", (hash_pw(p2.value.strip()),))
+                conn.commit()
+                apply_page_props()
+                notify("Settings Saved!")
+                show_home()
+
+            render_screen([
+                nav_header(tr(lang, "settings_btn"), show_home),
+                ft.Row([logo_widget(60), ft.ElevatedButton("Change Logo", icon=ft.icons.IMAGE, on_click=lambda e: fp_logo.pick_files(allow_multiple=False), expand=True)], spacing=10),
+                ft.ElevatedButton("Backup DB / نسخة احتياطية", icon=ft.icons.BACKUP, bgcolor="#0284C7", color="#FFFFFF", on_click=backup_database, width=400),
+                h_tf, curr_dd, mgr_tf, tot_tf, perm_tf, g_tf, w_tf, a_tf, e1, p1, e2, p2,
+                ft.ElevatedButton(tr(lang, "save_btn"), on_click=save_set, width=400)
+            ])
+
+        def export_csv(days=0):
+            try:
+                tag = f"last_{days}d" if days > 0 else "all"
+                out_path = os.path.join(get_storage_dir(), f"hotel_{tag}_{date.today().isoformat()}.csv")
+                q = "SELECT * FROM gov_logs" if days == 0 else f"SELECT * FROM gov_logs WHERE created_at >= '{(datetime.now() - timedelta(days=days)).strftime('%Y-%m-%d')}'"
+                logs = conn.execute(q).fetchall()
+                with open(out_path, "w", newline="", encoding="utf-8-sig") as f:
+                    w = csv.writer(f)
+                    w.writerow(["ID", "Room", "Name", "ID/Passport", "Birth", "Gender", "Gov/Country", "Address", "Job", "Nat/Rel", "Phone", "CheckIn", "Staff", "Status", "Created"])
+                    w.writerows(logs)
+                txt = "\n".join([f"Room {r[1]} | {r[2]} | {r[3]} | {r[11]}" for r in logs[:30]])
+                if txt:
+                    page.set_clipboard(txt)
+                    page.launch_url(f"whatsapp://send?text={urllib.parse.quote(txt)}")
+                notify("CSV Exported!")
+            except Exception as ex:
+                notify(f"Error: {ex}")
+
+        show_login()
+    except Exception:
+        page.clean()
+        page.add(ft.Text("App Error: " + traceback.format_exc(), color="red", selectable=True))
+        page.update()
+
+ft.app(target=main)
+
