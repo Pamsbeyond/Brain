@@ -1,4 +1,4 @@
-import urllib.request, urllib.parse, json, re, base64, ssl, os
+import urllib.request, urllib.parse, json, re, ssl, os
 from datetime import datetime
 
 GOV_CODES = {
@@ -9,6 +9,21 @@ GOV_CODES = {
     "24": "المنيا", "25": "أسيوط", "26": "سوهاج", "27": "قنا",
     "28": "أسوان", "29": "الأقصر", "31": "البحر الأحمر", "32": "الوادي الجديد",
     "33": "مطروح", "34": "شمال سيناء", "35": "جنوب سيناء", "88": "خارج الجمهورية"
+}
+
+COUNTRY_CODES = {
+    "EGY": "Egypt / مصر", "SAU": "Saudi Arabia / السعودية", "ARE": "UAE / الإمارات",
+    "KWT": "Kuwait / الكويت", "QAT": "Qatar / قطر", "BHR": "Bahrain / البحرين",
+    "OMN": "Oman / عمان", "JOR": "Jordan / الأردن", "LBN": "Lebanon / لبنان",
+    "SYR": "Syria / سوريا", "IRQ": "Iraq / العراق", "YEM": "Yemen / اليمن",
+    "PSE": "Palestine / فلسطين", "SDN": "Sudan / السودان", "LBY": "Libya / ليبيا",
+    "TUN": "Tunisia / تونس", "DZA": "Algeria / الجزائر", "MAR": "Morocco / المغرب",
+    "USA": "USA / أمريكا", "GBR": "UK / بريطانيا", "DEU": "Germany / ألمانيا",
+    "FRA": "France / فرنسا", "ITA": "Italy / إيطاليا", "ESP": "Spain / إسبانيا",
+    "RUS": "Russia / روسيا", "UKR": "Ukraine / أوكرانيا", "POL": "Poland / بولندا",
+    "TUR": "Turkey / تركيا", "IND": "India / الهند", "PAK": "Pakistan / باكستان",
+    "CHN": "China / الصين", "JPN": "Japan / اليابان", "KOR": "South Korea / كوريا",
+    "CAN": "Canada / كندا", "AUS": "Australia / أستراليا", "BRA": "Brazil / البرازيل"
 }
 
 def parse_egyptian_id(nid: str):
@@ -43,9 +58,7 @@ def _call_ocr(image_path: str, api_key: str, lang: str = "auto"):
     body.extend(f"\r\n--{boundary}--\r\n".encode("utf-8"))
 
     req = urllib.request.Request(
-                    "https://api." + "ocr.space/parse/image",
-
-
+        "https://ocr.space",
         data=bytes(body),
         method="POST",
         headers={
@@ -57,13 +70,6 @@ def _call_ocr(image_path: str, api_key: str, lang: str = "auto"):
     ctx = ssl._create_unverified_context()
     with urllib.request.urlopen(req, timeout=45, context=ctx) as resp:
         res = json.loads(resp.read().decode("utf-8"))
-    if res.get("IsErroredOnProcessing"):
-        err_msg = res.get("ErrorMessage") or ["خطأ في المعالجة"]
-        raise RuntimeError(err_msg[0] if isinstance(err_msg, list) else str(err_msg))
-    parsed = res.get("ParsedResults") or []
-    first = next(iter(parsed), {})
-    return first.get("ParsedText", "").strip()
-
     if res.get("IsErroredOnProcessing"):
         err_msg = res.get("ErrorMessage") or ["خطأ في المعالجة"]
         raise RuntimeError(err_msg[0] if isinstance(err_msg, list) else str(err_msg))
@@ -113,34 +119,70 @@ def extract_id_back_from_image(image_path: str, api_key: str = "helloworld"):
         return {"ok": False, "text": str(e), "job": "", "religion": ""}
 
 def extract_passport_from_image(image_path: str, api_key: str = "helloworld"):
+    """قراءة عالمية لجوازات السفر والهويات الذكية (MRZ TD3 & TD1) لكل بلدان العالم"""
     try:
         full_text = _call_ocr(image_path, api_key, "eng")
         if not full_text:
-            return {"ok": False, "text": "لم يتم قراءة الجواز"}
-        lines = [re.sub(r"\s+", "", l.upper()) for l in full_text.splitlines() if "<" in l and len(l.strip()) >= 25]
-        passport_no, full_name, nationality = "", "", ""
-        for l in lines:
-            if l.startswith("P<"):
-                nationality = l[2:5].replace("<", "")
+            return {"ok": False, "text": "No text detected / لم يتم قراءة المستند"}
+        lines = [re.sub(r"\s+", "", l.upper()) for l in full_text.splitlines() if "<" in l and len(l.strip()) >= 24]
+        passport_no, full_name, nat_code, birth_date, gender = "", "", "", "", ""
+
+        for idx, l in enumerate(lines):
+            # تنسيق جوازات السفر العالمية (TD3 - 44 حرف)
+            if l.startswith(("P<", "V<")):
+                nat_code = l[2:5].replace("<", "")
                 name_part = l[5:].split("<<")
                 surname = name_part[0].replace("<", " ").strip()
                 given = name_part[1].replace("<", " ").strip() if len(name_part) > 1 else ""
                 full_name = f"{given} {surname}".strip()
-            elif len(l) >= 28 and not l.startswith("P<"):
-                passport_no = l[:9].replace("<", "").strip()
-                if not nationality and len(l) >= 13:
-                    nationality = l[10:13].replace("<", "")
+            # تنسيق بطاقات الهوية الوطنية الدولية (TD1 - 30 حرف)
+            elif l.startswith(("I<", "ID", "AC")) and len(l) >= 28:
+                nat_code = l[2:5].replace("<", "")
+                passport_no = l[5:14].replace("<", "").strip()
+                if idx + 1 < len(lines) and len(lines[idx + 1]) >= 18:
+                    l2 = lines[idx + 1]
+                    if not nat_code:
+                        nat_code = l2[15:18].replace("<", "")
+                    g_char = l2[7:8]
+                    gender = "ذكر / M" if g_char == "M" else ("أنثى / F" if g_char == "F" else "")
+                if idx + 2 < len(lines) and "<<" in lines[idx + 2]:
+                    np = lines[idx + 2].split("<<")
+                    full_name = f"{np[1].replace('<', ' ').strip() if len(np)>1 else ''} {np[0].replace('<', ' ').strip()}".strip()
+            # السطر الثاني في جواز السفر العالمي
+            elif len(l) >= 28 and not l.startswith(("P<", "I<", "V<")):
+                if not passport_no:
+                    passport_no = l[:9].replace("<", "").strip()
+                if not nat_code and len(l) >= 13:
+                    nat_code = l[10:13].replace("<", "")
+                if len(l) >= 21:
+                    g_char = l[20:21]
+                    gender = "ذكر / M" if g_char == "M" else ("أنثى / F" if g_char == "F" else "")
+                    b_raw = re.sub(r"\D", "", l[13:19])
+                    if len(b_raw) == 6:
+                        yy = int(b_raw[:2])
+                        cent = "20" if yy <= 26 else "19"
+                        birth_date = f"{cent}{b_raw[:2]}-{b_raw[2:4]}-{b_raw[4:6]}"
+
         if not passport_no and not full_name:
-            return {"ok": False, "text": "تأكد من وضوح السطرين أسفل الجواز"}
-        return {"ok": True, "passport_no": passport_no, "name": full_name, "nationality": nationality}
+            return {"ok": False, "text": "Ensure bottom MRZ lines are clear / تأكد من وضوح سطور الرموز أسفل الجواز"}
+
+        nat_display = COUNTRY_CODES.get(nat_code, nat_code)
+        return {
+            "ok": True,
+            "passport_no": passport_no,
+            "name": full_name,
+            "nationality": nat_display,
+            "birth_date": birth_date,
+            "gender": gender
+        }
     except Exception as e:
         return {"ok": False, "text": str(e)}
 
 def format_gov_record(room_label, guest_name, nid, address, phone, check_in, gov_name="", birth_date="", gender="", job="", religion=""):
     return (
         f"الوحدة: {room_label} | الاسم: {guest_name} | الهوية/الجواز: {nid} | "
-        f"الميلاد: {birth_date} | النوع: {gender} | الديانة/الجنسية: {religion or '-'} | "
-        f"المهنة: {job or '-'} | المحافظة: {gov_name} | العنوان: {address or '-'} | "
+        f"الميلاد: {birth_date} | النوع: {gender} | الجنسية/الديانة: {religion or '-'} | "
+        f"المهنة: {job or '-'} | المحافظة/البلد: {gov_name} | العنوان: {address or '-'} | "
         f"الهاتف: {phone or '-'} | الدخول: {check_in}"
     )
 
@@ -153,111 +195,3 @@ def build_whatsapp_url(phone_number: str, message_text: str):
         return f"whatsapp://send?phone={clean_phone}&text={encoded_msg}"
     return f"whatsapp://send?text={encoded_msg}"
 
-def generate_shift_pdf(out_path: str, hotel_name: str, logo_path: str, emp_name: str, inc: float, exp: float, net: float, txs: list, unpaid_rooms: list, notes: list, logs: list):
-    html_path = out_path.replace(".pdf", ".html")
-    unpaid_html = "".join([f"<li><b>{r_lbl}</b> ({g_name}): متبقي <span style='color:#d97706'>{rem} ج.م</span></li>" for r_lbl, g_name, rem in unpaid_rooms]) or "<li>لا توجد مستحقات متبقية</li>"
-    notes_html = "".join([f"<li><b>[{n_room}]</b> {n_txt} <i>({n_emp})</i></li>" if n_room else f"<li>{n_txt} <i>({n_emp})</i></li>" for n_room, n_txt, n_emp in notes]) or "<li>لا توجد ملاحظات</li>"
-    txs_html = "".join([f"<tr><td>{t_emp}</td><td>{'تحصيل ➕' if t_kind=='income' else 'مصروف ➖'}</td><td>{t_amt} ج.م</td><td>{t_note}</td></tr>" for t_emp, t_kind, t_amt, t_note in txs[:25]])
-    logs_html = "".join([f"<tr><td>{r_no}</td><td>{g_name}</td><td>{nid}</td><td>{c_in}</td></tr>" for r_no, g_name, nid, c_in in logs[:20]])
-
-    html = f"""<!DOCTYPE html>
-<html dir="rtl" lang="ar">
-<head><meta charset="utf-8"><title>تقرير وردية - {hotel_name}</title>
-<style>
-body{{font-family:Tahoma,Arial,sans-serif;padding:20px;background:#f8fafc;color:#0f172a}}
-.box{{background:#fff;padding:16px;border-radius:10px;border:1px solid #cbd5e1;margin-bottom:14px}}
-h2,h3{{margin:0 0 10px 0;color:#1e3a8a}}
-.summary{{display:flex;justify-content:space-around;background:#eff6ff;padding:12px;border-radius:8px;font-weight:bold}}
-table{{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}}
-th,td{{border:1px solid #cbd5e1;padding:6px;text-align:right}}
-th{{background:#e2e8f0}}
-</style></head>
-<body>
-<div class="box">
-  <h2>تقرير وردية وكاشير - {hotel_name}</h2>
-  <p>الموظف المسؤول: <b>{emp_name}</b> | التاريخ: {datetime.now().strftime('%Y-%m-%d %I:%M %p')}</p>
-  <div class="summary">
-    <span style="color:#16a34a">التحصيل: {inc} ج.م</span>
-    <span style="color:#dc2626">المصروفات: {exp} ج.م</span>
-    <span style="color:#2563eb">صافي الصندوق: {net} ج.م</span>
-  </div>
-</div>
-<div class="box"><h3>مستحقات متبقية على الغرف</h3><ul>{unpaid_html}</ul></div>
-<div class="box"><h3>ملاحظات الصيانة والإدارة</h3><ul>{notes_html}</ul></div>
-<div class="box"><h3>حركات الكاشير الأخيرة</h3><table><tr><th>الموظف</th><th>النوع</th><th>المبلغ</th><th>البيان</th></tr>{txs_html}</table></div>
-<div class="box"><h3>سجل النزلاء الجدد</h3><table><tr><th>الوحدة</th><th>الاسم</th><th>الهوية/الجواز</th><th>الدخول</th></tr>{logs_html}</table></div>
-</body></html>"""
-
-    with open(html_path, "w", encoding="utf-8") as f:
-        f.write(html)
-    return html_path
-
-import os
-import urllib.parse
-from datetime import datetime
-import flet as ft
-
-def send_and_save_shift_report(
-    page: ft.Page,
-    manager_phone: str,
-    hotel_name: str,
-    employee_name: str,
-    daily_income: float,
-    permanent_income: float,
-    total_expenses: float,
-    expenses_list: list,
-    pending_list: list,
-    occupied_count: int,
-    vacant_count: int,
-    cleaning_count: int
-):
-    net_cash = (daily_income + permanent_income) - total_expenses
-    total_pending = sum(item[1] for item in pending_list)
-    
-    now = datetime.now()
-    date_str = now.strftime("%Y-%m-%d")
-    time_str = now.strftime("%I:%M %p")
-
-    expenses_text = "\n".join([f"• {name}: {amount:,.0f} ج.م" for name, amount in expenses_list]) if expenses_list else "• لا توجد مصروفات مسجلة"
-    pending_text = "\n".join([f"• {guest}: متبقي *{amount:,.0f} ج.م*" for guest, amount in pending_list]) if pending_list else "• لا توجد مبالغ متبقية"
-
-    report = f"""📊 *تقرير تسليم الوردية الشامل*
-🏨 *المنشأة:* {hotel_name}
-👤 *الموظف المسؤول:* {employee_name}
-📅 *التاريخ:* {date_str} | ⏰ *الوقت:* {time_str}
-━━━━━━━━━━━━━━━━━━━━
-
-💰 *أولاً: الملخص المالي (الكاشير)*
-• إجمالي التحصيل اليومي: *{daily_income:,.0f} ج.م*
-• تحصيل المقيمين الدائمين: *{permanent_income:,.0f} ج.م*
-• إجمالي المصروفات: *{total_expenses:,.0f} ج.م*
-✅ *صافي العهدة في الصندوق:* *{net_cash:,.0f} ج.م*
-
-━━━━━━━━━━━━━━━━━━━━
-🧾 *ثانياً: تفاصيل المصروفات*
-{expenses_text}
-
-━━━━━━━━━━━━━━━━━━━━
-⚠️ *ثالثاً: المبالغ المتبقية (الآجل على النزلاء)*
-{pending_text}
-📌 *إجمالي المتبقي بالخارج:* *{total_pending:,.0f} ج.م*
-
-━━━━━━━━━━━━━━━━━━━━
-🛏️ *رابعاً: حالة الإشغال الآن*
-• الغرف المشغولة: *{occupied_count} غرفة*
-• الغرف الشاغرة: *{vacant_count} غرفة*
-• غرف تحتاج نظافة/صيانة: *{cleaning_count} غرفة*
-
-━━━━━━━━━━━━━━━━━━━━
-🔒 _تم إصدار التقرير آلياً من نظام نُزُلي (بدون إنترنت - محفوظ على الهاتف)_"""
-
-    os.makedirs("shift_reports", exist_ok=True)
-    file_name = f"shift_reports/report_{now.strftime('%Y%m%d_%H%M%S')}.txt"
-    with open(file_name, "w", encoding="utf-8") as f:
-        f.write(report)
-
-    clean_phone = "".join(filter(str.isdigit, str(manager_phone)))
-    encoded_text = urllib.parse.quote(report)
-    whatsapp_url = f"https://wa.me{clean_phone}?text={encoded_text}"
-    
-    page.launch_url(whatsapp_url)
