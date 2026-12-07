@@ -329,13 +329,14 @@ def main(page: ft.Page):
             def backup_database(e):
                 try:
                     bak_name = f"hotel_backup_{datetime.now().strftime('%Y%m%d_%H%M')}.db"
-                    shutil.copyfile(get_db_path(), os.path.join(get_storage_dir(), bak_name))
-                    notify(f"Backup Saved: {bak_name}")
+                    bak_path = os.path.join(get_storage_dir(), bak_name)
+                    shutil.copyfile(get_db_path(), bak_path)
+                    mgr_wa = get_setting(conn, "manager_whatsapp", info.get("manager_whatsapp", ""))
+                    msg = f"نسخة احتياطية لقاعدة بيانات الفندق محفوظة في مجلد التنزيلات باسم: {bak_name}"
+                    page.launch_url(build_whatsapp_url(mgr_wa, msg))
+                    notify(f"تم حفظ النسخة: {bak_name} - جاهزة للرفع على Google Drive")
                 except Exception as ex:
                     notify(f"Error: {ex}")
-
-            fp_logo = ft.FilePicker(on_result=on_pick_logo)
-            page.overlay.append(fp_logo)
 
             def save_set(e):
                 set_setting(conn, "hotel_name", (h_tf.value or "").strip())
