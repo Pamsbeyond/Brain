@@ -67,28 +67,14 @@ def main(page: ft.Page):
         def copy_text(label, val):
             if val:
                 page.set_clipboard(str(val))
-                notify(f"Copied: {label}")
+                notify(f"تم النسخ: {label}")
             else:
-                notify(f"Empty: {label}")
+                notify(f"فارغ: {label}")
 
         def palette():
             if state.get("theme") == "light":
-                return {
-                    "bg": "#F8FAFC",
-                    "card": "#FFFFFF",
-                    "border": "#E2E8F0",
-                    "text": "#0F172A",
-                    "sub": "#64748B",
-                    "accent": "#0284C7"
-                }
-            return {
-                "bg": "#090D16",
-                "card": "#111827",
-                "border": "#1F2937",
-                "text": "#F9FAFB",
-                "sub": "#9CA3AF",
-                "accent": "#38BDF8"
-            }
+                return {"bg": "#F8FAFC", "card": "#FFFFFF", "border": "#E2E8F0", "text": "#0F172A", "sub": "#64748B", "accent": "#0284C7"}
+            return {"bg": "#090D16", "card": "#111827", "border": "#1F2937", "text": "#F9FAFB", "sub": "#9CA3AF", "accent": "#38BDF8"}
 
         def render_screen(controls):
             p = palette()
@@ -179,6 +165,7 @@ def main(page: ft.Page):
                 ft.Container(padding=16, bgcolor=p.get("card"), border_radius=12, border=ft.border.all(1, p.get("border")),
                     content=ft.Column([emp_dd, pin_tf, ft.ElevatedButton(tr(lang, "login_btn"), icon=ft.icons.LOGIN, on_click=do_login, width=300, height=45)], spacing=14, horizontal_alignment=ft.CrossAxisAlignment.CENTER))
             ])
+
         def show_home():
             p = palette()
             lang = state.get("lang", "ar")
@@ -263,6 +250,7 @@ def main(page: ft.Page):
                 ], alignment=ft.MainAxisAlignment.SPACE_AROUND),
                 grid
             ])
+
         def show_cashier():
             open_cashier_screen(page, conn, info, state, palette(), get_curr(), notify, render_screen, nav_header, show_home)
 
@@ -285,6 +273,7 @@ def main(page: ft.Page):
             ])
 
         def show_settings():
+            p = palette()
             lang = state.get("lang", "ar")
             h_tf = ft.TextField(label="Hotel Name / اسم الفندق", value=get_setting(conn, "hotel_name", info.get("hotel_name", "")))
             curr_dd = ft.Dropdown(label="Currency / العملة", value=get_setting(conn, "currency_code", "EGP"), options=[
@@ -292,36 +281,39 @@ def main(page: ft.Page):
                 ft.dropdown.Option("AED", "AED - درهم إماراتي"), ft.dropdown.Option("USD", "USD - دولار أمريكي"),
                 ft.dropdown.Option("EUR", "EUR - يورو أوروبي"), ft.dropdown.Option("KWD", "KWD - دينار كويتي"),
             ])
-            tot_tf = ft.TextField(label="Total Rooms", value=str(get_setting(conn, "total_rooms", info.get("total_rooms", 38))), keyboard_type=ft.KeyboardType.NUMBER)
-            perm_tf = ft.TextField(label="Permanent Rooms", value=str(get_setting(conn, "permanent_rooms", info.get("permanent_rooms", 20))), keyboard_type=ft.KeyboardType.NUMBER)
-            mgr_tf = ft.TextField(label="Manager WhatsApp", value=get_setting(conn, "manager_whatsapp", info.get("manager_whatsapp", "")), keyboard_type=ft.KeyboardType.PHONE)
+            tot_tf = ft.TextField(label="Total Rooms / إجمالي الغرف", value=str(get_setting(conn, "total_rooms", info.get("total_rooms", 38))), keyboard_type=ft.KeyboardType.NUMBER)
+            perm_tf = ft.TextField(label="Permanent Rooms / الغرف الدائمة", value=str(get_setting(conn, "permanent_rooms", info.get("permanent_rooms", 20))), keyboard_type=ft.KeyboardType.NUMBER)
+            mgr_tf = ft.TextField(label="Manager WhatsApp / واتساب المدير", value=get_setting(conn, "manager_whatsapp", info.get("manager_whatsapp", "")), keyboard_type=ft.KeyboardType.PHONE)
             g_tf = ft.TextField(label="Portal URL", value=get_setting(conn, "gov_portal_url", info.get("gov_portal_url", "")))
             w_tf = ft.TextField(label="Registry WhatsApp", value=get_setting(conn, "gov_whatsapp_number", info.get("gov_whatsapp_number", "")))
-            a_tf = ft.TextField(label="OCR API Key", value=get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "helloworld")))
+            a_tf = ft.TextField(label="OCR API Key", value=get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "K8559113771752988957")))
             emps = conn.execute("SELECT id, name FROM employees ORDER BY id").fetchall()
-            e1 = ft.TextField(label="Staff 1", value=emps[0][1] if len(emps) > 0 else "")
-            p1 = ft.TextField(label="PIN 1", password=True)
-            e2 = ft.TextField(label="Staff 2", value=emps[1][1] if len(emps) > 1 else "")
-            p2 = ft.TextField(label="PIN 2", password=True)
+            e1 = ft.TextField(label="Staff 1 / موظف 1", value=emps[0][1] if len(emps) > 0 else "")
+            p1 = ft.TextField(label="PIN 1 (اتركه فارغاً لعدم التغيير)", password=True)
+            e2 = ft.TextField(label="Staff 2 / موظف 2", value=emps[1][1] if len(emps) > 1 else "")
+            p2 = ft.TextField(label="PIN 2 (اتركه فارغاً لعدم التغيير)", password=True)
 
             def on_pick_logo(e: ft.FilePickerResultEvent):
                 if not e.files: return
                 dst = os.path.join(get_storage_dir(), "custom_logo.png")
                 shutil.copyfile(next(iter(e.files)).path, dst)
                 set_setting(conn, "custom_logo_path", dst)
-                notify("Logo Updated!")
+                notify("تم تحديث الشعار!")
                 show_settings()
-                
+
+            fp_logo = ft.FilePicker(on_result=on_pick_logo)
+            page.overlay.append(fp_logo)
+
             def get_pc_link():
                 import socket
                 try:
                     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                    s.connect(("10.255.255.255", 1))
+                    s.connect(("8.8.8.8", 80))
                     ip = s.getsockname()[0]
                     s.close()
                     return f"http://{ip}:8550"
                 except Exception:
-                    return "http://localhost:8550"
+                    return "http://127.0.0.1:8550"
 
             def backup_database(e):
                 try:
@@ -329,11 +321,14 @@ def main(page: ft.Page):
                     bak_path = os.path.join(get_storage_dir(), bak_name)
                     shutil.copyfile(get_db_path(), bak_path)
                     mgr_wa = get_setting(conn, "manager_whatsapp", info.get("manager_whatsapp", ""))
-                    msg = f"نسخة احتياطية لقاعدة بيانات الفندق محفوظة في مجلد التنزيلات باسم: {bak_name}"
+                    msg = f"نسخة احتياطية لقاعدة بيانات الفندق محفوظة في مجلد التنزيلات باسم: {bak_name} - جاهزة للرفع على Google Drive"
                     page.launch_url(build_whatsapp_url(mgr_wa, msg))
-                    notify(f"تم حفظ النسخة: {bak_name} - جاهزة للرفع على Google Drive")
+                    notify(f"تم حفظ النسخة: {bak_name}")
                 except Exception as ex:
-                    notify(f"Error: {ex}")
+                    notify(f"خطأ: {ex}")
+
+            def open_gdrive(e):
+                page.launch_url("https://google.com")
 
             def save_set(e):
                 set_setting(conn, "hotel_name", (h_tf.value or "").strip())
@@ -354,17 +349,31 @@ def main(page: ft.Page):
                 if (p2.value or "").strip(): conn.execute("UPDATE employees SET pin_hash=? WHERE id=2", (hash_pw(p2.value.strip()),))
                 conn.commit()
                 apply_page_props()
-                notify("Settings Saved!")
+                notify("تم حفظ الإعدادات بنجاح!")
                 show_home()
 
+            pc_url = get_pc_link()
             render_screen([
                 nav_header(tr(lang, "settings_btn"), show_home),
-                ft.Row([logo_widget(60), ft.ElevatedButton("Change Logo", icon=ft.icons.IMAGE, on_click=lambda e: fp_logo.pick_files(allow_multiple=False), expand=True)], spacing=10),
-                ft.ElevatedButton("Backup DB / نسخة احتياطية", icon=ft.icons.BACKUP, bgcolor="#0284C7", color="#FFFFFF", on_click=backup_database, width=400),
+                ft.Row([logo_widget(60), ft.ElevatedButton("تغيير الشعار / Logo", icon=ft.icons.IMAGE, on_click=lambda e: fp_logo.pick_files(allow_multiple=False), expand=True)], spacing=10),
+                ft.Container(
+                    padding=10, bgcolor=p.get("card"), border_radius=10, border=ft.border.all(1, p.get("accent")),
+                    content=ft.Column([
+                        ft.Text("☁️ النسخ الاحتياطي و Google Drive", weight=ft.FontWeight.BOLD, color=p.get("accent")),
+                        ft.Row([
+                            ft.ElevatedButton("حفظ نسخة احتياطية", icon=ft.icons.BACKUP, bgcolor="#0284C7", color="#FFFFFF", on_click=backup_database, expand=True),
+                            ft.ElevatedButton("فتح Google Drive", icon=ft.icons.CLOUD_UPLOAD, bgcolor="#16A34A", color="#FFFFFF", on_click=open_gdrive, expand=True),
+                        ], spacing=8),
+                        ft.Divider(),
+                        ft.Text("💻 الربط عن طريق الكمبيوتر (نفس الواي فاي):", weight=ft.FontWeight.BOLD, color=p.get("text"), size=12),
+                        ft.Row([
+                            ft.Text(pc_url, size=14, weight=ft.FontWeight.BOLD, color="#38BDF8", expand=True),
+                            ft.IconButton(ft.icons.COPY, icon_color=p.get("accent"), on_click=lambda e: copy_text("رابط الكمبيوتر", pc_url))
+                        ])
+                    ], spacing=6)
+                ),
                 h_tf, curr_dd, mgr_tf, tot_tf, perm_tf, g_tf, w_tf, a_tf, e1, p1, e2, p2,
-                ft.ElevatedButton(tr(lang, "save_btn"), on_click=save_set, width=400)
-                ([ft.Text(f"PC Link: {get_pc_link()}", size=12, expand=True), ft.IconButton(ft.icons.COPY, on_click=lambda e: copy_text("PC Link", get_pc_link()))]),
-
+                ft.ElevatedButton(tr(lang, "save_btn"), icon=ft.icons.SAVE, bgcolor="#22C55E", color="#FFFFFF", on_click=save_set, width=400, height=45)
             ])
 
         def export_csv(days=0):
@@ -381,7 +390,7 @@ def main(page: ft.Page):
                 if txt:
                     page.set_clipboard(txt)
                     page.launch_url(f"whatsapp://send?text={urllib.parse.quote(txt)}")
-                notify("CSV Exported!")
+                notify("تم تصدير CSV!")
             except Exception as ex:
                 notify(f"Error: {ex}")
 
@@ -396,5 +405,4 @@ if __name__ == "__main__":
         ft.app(target=main, view=ft.AppView.WEB_BROWSER, host="0.0.0.0", port=8550)
     else:
         ft.app(target=main)
-
 
