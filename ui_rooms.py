@@ -63,36 +63,6 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
     srv_item_tf = ft.TextField(label=tr(lang, "srv_name"), expand=True)
     srv_price_tf = ft.TextField(label=tr(lang, "srv_price"), keyboard_type=ft.KeyboardType.NUMBER, width=100)
 
-    summary_lbl = ft.Text(f"الإقامة: {init_rate:,.0f} + الخدمات: {extra_total:,.0f} = الإجمالي: {grand_total:,.0f} {curr}", size=13, color=p.get("sub"))
-    rem_label = ft.Text(f"{tr(lang, 'rem_room')} {rem_amount:,.0f} {curr}", color="#F59E0B" if rem_amount > 0 else "#22C55E", size=16, weight=ft.FontWeight.BOLD)
-
-    def recalc_rem(e=None):
-        try:
-            rt = float(rate_tf.value or 0)
-            pd = float(paid_tf.value or 0)
-            ext = get_room_charges_total(conn, room_no)
-            gt = rt + ext
-            rm = max(0.0, gt - pd)
-            summary_lbl.value = f"الإقامة: {rt:,.0f} + الخدمات: {ext:,.0f} = الإجمالي: {gt:,.0f} {curr}"
-            rem_label.value = f"{tr(lang, 'rem_room')} {rm:,.0f} {curr}"
-            rem_label.color = "#F59E0B" if rm > 0 else "#22C55E"
-            page.update()
-        except ValueError:
-            pass
-
-    rate_tf = ft.TextField(label=tr(lang, "rate_lbl"), value=f"{init_rate:g}", keyboard_type=ft.KeyboardType.NUMBER, on_change=recalc_rem, expand=True)
-    paid_tf = ft.TextField(label=tr(lang, "paid_lbl"), value=f"{prev_paid:g}", keyboard_type=ft.KeyboardType.NUMBER, on_change=recalc_rem, expand=True)
-    notes_tf = ft.TextField(label=tr(lang, "notes_lbl"), value=r_notes or "")
-    send_to_cashier_cb = ft.Checkbox(label=tr(lang, "send_cashier_cb"), value=False)
-
-    srv_cat_dd = ft.Dropdown(value="drinks", expand=True, options=[
-        ft.dropdown.Option("drinks", tr(lang, "cat_drinks")),
-        ft.dropdown.Option("spa", tr(lang, "cat_spa")),
-        ft.dropdown.Option("facilities", tr(lang, "cat_facilities")),
-    ])
-    srv_item_tf = ft.TextField(label=tr(lang, "srv_name"), expand=True)
-    srv_price_tf = ft.TextField(label=tr(lang, "srv_price"), keyboard_type=ft.KeyboardType.NUMBER, width=100)
-
     def handle_add_service(e):
         item_n = (srv_item_tf.value or "").strip()
         try: pr = float(srv_price_tf.value or 0)
@@ -124,7 +94,6 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
             ft.Text(f"{tr(lang, 'srv_total')} {extra_total:,.0f} {curr}", weight=ft.FontWeight.BOLD, color="#38BDF8", size=13)
         ], spacing=6)
     )
-
     def on_ocr_front(e: ft.FilePickerResultEvent):
         if not e.files: return
         notify("جاري قراءة وجه البطاقة...")
@@ -163,6 +132,44 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
 
     fp_front, fp_back, fp_pass = ft.FilePicker(on_result=on_ocr_front), ft.FilePicker(on_result=on_ocr_back), ft.FilePicker(on_result=on_ocr_passport)
     page.overlay.extend([fp_front, fp_back, fp_pass])
+
+    def send_gov_whatsapp(e):
+        nid_clean = (nid_tf.value or "").strip()
+        parsed = parse_egyptian_id(nid_clean) or {}
+        rec = format_gov_record(
+            label_tf.value or disp_label, name_tf.value or "-", nid_clean or "-",
+            addr_tf.value or "-", phone_tf.value or "-", r_checkin or datetime.now().strftime("%Y-%m-%d %I:%M %p"),
+            parsed.get("governorate", ""), parsed.get("birth_date", ""), parsed.get("gender", ""),
+            job_tf.value or "-", rel_tf.value or "-"
+        )
+        page.set_clipboard(rec)
+        gov_wa = get_setting(conn, "gov_whatsapp_number", info.get("gov_whatsapp_number", ""))
+        page.launch_url(build_whatsapp_url(gov_wa, rec))
+        notify("تم نسخ السجل الحكومي وفتح واتساب!")
+
+    def send_guest_invoice_wa(e):
+        try:
+            rt = float(rate_tf.value or 0)
+            pd = float(paid_tf.value or 0)
+        except ValueError:
+            rt, pd = init_rate, prev_paid
+        ext = get_room_charges_total(conn, room_no)
+        tot = rt + ext
+        rm = max(0.0, tot - pd)
+        h_name = get_setting(conn, "hotel_name", info.get("hotel_name", "الفندق"))
+        msg = (
+            f"🏨 *{h_name} - بيان حساب وحدة*\n"
+            f"• الوحدة: *{label_tf.value or disp_label}* ({floor_tf.value or disp_floor})\n"
+            f"• النزيل: *{name_tf.value or '-'}*\n"
+            f"• الإقامة: *{rt:,.0f} {curr}*\n"
+            f"• الخدمات الإضافية: *{ext:,.0f} {curr}*\n"
+            f"• الإجمالي: *{tot:,.0f} {curr}*\n"
+            f"• المدفوع: *{pd:,.0f} {curr}*\n"
+            f"⚠️ *المتبقي:* *{rm:,.0f} {curr}*"
+        )
+        page.set_clipboard(msg)
+        page.launch_url(build_whatsapp_url(phone_tf.value or "", msg))
+        notify("تم نسخ الفاتورة وفتح واتساب!")
 
     def save_room(e):
         try:
@@ -239,6 +246,9 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
                 ft.Row([rate_tf, paid_tf], spacing=8), summary_lbl, rem_label,
             ], spacing=6)),
         notes_tf, send_to_cashier_cb,
+        ft.Row([
+            ft.ElevatedButton("ترحيل السجل واتساب", icon=ft.icons.SHARE, bgcolor="#0284C7", color="#FFFFFF", on_click=send_gov_whatsapp, expand=True),
+            ft.ElevatedButton("فاتورة النزيل واتساب", icon=ft.icons.RECEIPT_LONG, bgcolor="#16A34A", color="#FFFFFF", on_click=send_guest_invoice_wa, expand=True),
+        ], spacing=8),
         ft.ElevatedButton("حفظ البيانات / Save", icon=ft.icons.SAVE, bgcolor="#22C55E", color="#FFFFFF", on_click=save_room, width=400, height=48)
     ])
-
