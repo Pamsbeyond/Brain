@@ -35,6 +35,7 @@ def parse_egyptian_id(nid: str):
         "governorate": GOV_CODES.get(nid[7:9], "غير محدد"),
         "gender": "ذكر" if int(nid[12:13]) % 2 == 1 else "أنثى"
     }
+
 def _call_ocr(image_path: str, api_key: str, lang: str = "ara"):
     with open(image_path, "rb") as f:
         img_bytes = f.read()
@@ -62,7 +63,6 @@ def _call_ocr(image_path: str, api_key: str, lang: str = "ara"):
         raise RuntimeError(err[0] if isinstance(err, list) else str(err))
     parsed = res.get("ParsedResults") or []
     return (parsed[0].get("ParsedText", "") if parsed else "").strip()
-    
 def extract_id_from_image(image_path: str, api_key: str = "K8559113771752988957"):
     try:
         full_text = _call_ocr(image_path, api_key, "ara")
@@ -92,7 +92,8 @@ def extract_id_back_from_image(image_path: str, api_key: str = "K855911377175298
         return {"ok": True, "job": jobs[0] if jobs else "", "religion": religion}
     except Exception as e:
         return {"ok": False, "text": str(e)}
- def extract_passport_from_image(image_path: str, api_key: str = "K8559113771752988957"):
+
+def extract_passport_from_image(image_path: str, api_key: str = "K8559113771752988957"):
     try:
         full_text = _call_ocr(image_path, api_key, "eng")
         lines = [re.sub(r"\s+", "", l.upper()) for l in full_text.splitlines() if "<" in l and len(l.strip()) >= 24]
