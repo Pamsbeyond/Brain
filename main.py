@@ -46,10 +46,7 @@ def main(page: ft.Page):
             page.title = str(get_setting(conn, "hotel_name", info.get("hotel_name", tr(lang, "app_title"))))
             page.rtl = (lang == "ar")
             page.theme_mode = ft.ThemeMode.LIGHT if state.get("theme") == "light" else ft.ThemeMode.DARK
-            page.theme = ft.Theme(color_scheme_seed="#0EA5E9", use_material3=True)
-            page.dark_theme = ft.Theme(color_scheme_seed="#38BDF8", use_material3=True)
         apply_page_props()
-
 
         def toggle_lang(refresh_fn):
             new_l = "en" if state.get("lang", "ar") == "ar" else "ar"
