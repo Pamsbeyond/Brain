@@ -61,7 +61,7 @@ def _call_ocr(image_path: str, api_key: str, lang: str = "ara"):
     body.extend(f"\r\n--{boundary}--\r\n".encode("utf-8"))
 
     req = urllib.request.Request(
-        "https://ocr.space",
+        "https://api.ocr.space/parse/image",
         data=bytes(body),
         method="POST",
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "User-Agent": "Mozilla/5.0"}
