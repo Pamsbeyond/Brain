@@ -39,7 +39,7 @@ def _call_ocr(image_path: str, api_key: str, lang: str = "ara"):
     with open(image_path, "rb") as f:
         img_bytes = f.read()
     boundary = "----HotelBoundary987654321"
-    key_to_use = api_key if (api_key and api_key != "helloworld") else "K8559113771752988957"
+    key_to_use = (api_key or "").strip() or "K8559113771752988957"
     fields = {"apikey": key_to_use, "language": lang, "OCREngine": "2", "scale": "true"}
     body = bytearray()
     for k, v in fields.items():
@@ -62,6 +62,7 @@ def _call_ocr(image_path: str, api_key: str, lang: str = "ara"):
         raise RuntimeError(err[0] if isinstance(err, list) else str(err))
     parsed = res.get("ParsedResults") or []
     return (parsed[0].get("ParsedText", "") if parsed else "").strip()
+    
 def extract_id_from_image(image_path: str, api_key: str = "K8559113771752988957"):
     try:
         full_text = _call_ocr(image_path, api_key, "ara")
