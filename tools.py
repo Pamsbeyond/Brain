@@ -1,4 +1,4 @@
-import urllib.request, urllib.parse, json, re, ssl, os
+import urllib.request, urllib.parse, json, re, ssl, os, io
 from datetime import datetime
 
 GOV_CODES = {
@@ -36,9 +36,20 @@ def parse_egyptian_id(nid: str):
         "gender": "ذكر" if int(nid[12:13]) % 2 == 1 else "أنثى"
     }
 
+def _compress_image(image_path: str) -> bytes:
+    try:
+        from PIL import Image
+        img = Image.open(image_path).convert("RGB")
+        img.thumbnail((1400, 1400))
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=80)
+        return buf.getvalue()
+    except Exception:
+        with open(image_path, "rb") as f:
+            return f.read()
+
 def _call_ocr(image_path: str, api_key: str, lang: str = "ara"):
-    with open(image_path, "rb") as f:
-        img_bytes = f.read()
+    img_bytes = _compress_image(image_path)
     boundary = "----HotelBoundary987654321"
     key_to_use = (api_key or "").strip() or "K8559113771752988957"
     fields = {"apikey": key_to_use, "language": lang, "OCREngine": "2", "scale": "true"}
@@ -63,7 +74,6 @@ def _call_ocr(image_path: str, api_key: str, lang: str = "ara"):
         raise RuntimeError(err[0] if isinstance(err, list) else str(err))
     parsed = res.get("ParsedResults") or []
     return (parsed[0].get("ParsedText", "") if parsed else "").strip()
-    
 def extract_id_from_image(image_path: str, api_key: str = "K8559113771752988957"):
     try:
         full_text = _call_ocr(image_path, api_key, "ara")
