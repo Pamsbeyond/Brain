@@ -78,7 +78,7 @@ def extract_id_from_image(image_path: str, api_key: str = "K8559113771752988957"
     try:
         full_text = _call_ocr(image_path, api_key, "ara")
         if not full_text:
-            return {"ok": False, "text": "لم يتم قراءة نص"}
+            return {"ok": False, "text": "لم يتم قراءة نص، تأكد من وضوح الصورة"}
         clean = full_text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
         match = re.search(r"\d{14}", re.sub(r"\s+", "", clean))
         nid = match.group(0) if match else ""
@@ -95,7 +95,7 @@ def extract_id_back_from_image(image_path: str, api_key: str = "K855911377175298
     try:
         full_text = _call_ocr(image_path, api_key, "ara")
         if not full_text:
-            return {"ok": False, "text": "فارغ"}
+            return {"ok": False, "text": "الصورة غير واضحة"}
         religion = next((r for r in ["مسلم", "مسلمة", "مسيحي", "مسيحية"] if r in full_text), "")
         ignore = ["بطاقة", "سارية", "حتى", "تاريخ", "النوع", "الديانة", "الحالة", "الاجتماعية", "أعزب", "آنسة", "متزوج", "متزوجة", "ذكر", "أنثى", "مسلم", "مسلمة", "مسيحي", "مسيحية"]
         lines = [l.strip() for l in full_text.splitlines() if len(l.strip()) > 3]
