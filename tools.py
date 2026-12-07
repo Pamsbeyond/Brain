@@ -62,11 +62,11 @@ def _call_ocr(image_path: str, api_key: str, lang: str = "auto"):
         data=bytes(body),
         method="POST",
         headers={
-            "apikey": api_key,
             "Content-Type": f"multipart/form-data; boundary={boundary}",
             "User-Agent": "Mozilla/5.0 (Linux; Android 13)"
         }
     )
+
     ctx = ssl._create_unverified_context()
     with urllib.request.urlopen(req, timeout=45, context=ctx) as resp:
         res = json.loads(resp.read().decode("utf-8"))
