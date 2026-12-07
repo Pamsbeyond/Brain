@@ -63,6 +63,7 @@ def _call_ocr(image_path: str, api_key: str, lang: str = "ara"):
         raise RuntimeError(err[0] if isinstance(err, list) else str(err))
     parsed = res.get("ParsedResults") or []
     return (parsed[0].get("ParsedText", "") if parsed else "").strip()
+    
 def extract_id_from_image(image_path: str, api_key: str = "K8559113771752988957"):
     try:
         full_text = _call_ocr(image_path, api_key, "ara")
