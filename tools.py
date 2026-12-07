@@ -35,12 +35,12 @@ def parse_egyptian_id(nid: str):
         "governorate": GOV_CODES.get(nid[7:9], "غير محدد"),
         "gender": "ذكر" if int(nid[12:13]) % 2 == 1 else "أنثى"
     }
-
-def _call_ocr(image_path: str, api_key: str, lang: str = "auto"):
+def _call_ocr(image_path: str, api_key: str, lang: str = "ara"):
     with open(image_path, "rb") as f:
         img_bytes = f.read()
     boundary = "----HotelBoundary987654321"
-    fields = {"apikey": api_key or "helloworld", "language": lang, "OCREngine": "2", "scale": "true"}
+    key_to_use = api_key if (api_key and api_key != "helloworld") else "K8559113771752988957"
+    fields = {"apikey": key_to_use, "language": lang, "OCREngine": "2", "scale": "true"}
     body = bytearray()
     for k, v in fields.items():
         body.extend(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode("utf-8"))
@@ -62,8 +62,7 @@ def _call_ocr(image_path: str, api_key: str, lang: str = "auto"):
         raise RuntimeError(err[0] if isinstance(err, list) else str(err))
     parsed = res.get("ParsedResults") or []
     return (parsed[0].get("ParsedText", "") if parsed else "").strip()
-
-def extract_id_from_image(image_path: str, api_key: str = "helloworld"):
+def extract_id_from_image(image_path: str, api_key: str = "K8559113771752988957"):
     try:
         full_text = _call_ocr(image_path, api_key, "ara")
         if not full_text:
@@ -80,7 +79,7 @@ def extract_id_from_image(image_path: str, api_key: str = "helloworld"):
     except Exception as e:
         return {"ok": False, "text": str(e)}
 
-def extract_id_back_from_image(image_path: str, api_key: str = "helloworld"):
+def extract_id_back_from_image(image_path: str, api_key: str = "K8559113771752988957"):
     try:
         full_text = _call_ocr(image_path, api_key, "ara")
         if not full_text:
@@ -92,8 +91,7 @@ def extract_id_back_from_image(image_path: str, api_key: str = "helloworld"):
         return {"ok": True, "job": jobs[0] if jobs else "", "religion": religion}
     except Exception as e:
         return {"ok": False, "text": str(e)}
-
-def extract_passport_from_image(image_path: str, api_key: str = "helloworld"):
+ def extract_passport_from_image(image_path: str, api_key: str = "K8559113771752988957"):
     try:
         full_text = _call_ocr(image_path, api_key, "eng")
         lines = [re.sub(r"\s+", "", l.upper()) for l in full_text.splitlines() if "<" in l and len(l.strip()) >= 24]
@@ -133,22 +131,23 @@ def generate_shift_pdf(out_path: str, hotel_name: str, logo_path: str, emp_name:
     pdf = FPDF()
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 16)
-    pdf.cell(0, 10, f"Shift & Financial Report - {datetime.now().strftime('%Y-%m-%d %H:%M')}", ln=True, align="C")
-    pdf.set_font("Helvetica", "", 12)
+    pdf.cell(0, 10, f"Detailed Shift Report - {datetime.now().strftime('%Y-%m-%d %H:%M')}", ln=True, align="C")
+    pdf.set_font("Helvetica", "B", 12)
     pdf.cell(0, 8, f"Staff: {emp_name} | Income: {inc:,.0f} | Expenses: {exp:,.0f} | Net Cash: {net:,.0f}", ln=True, align="C")
     pdf.ln(5)
     pdf.set_font("Helvetica", "B", 12)
-    pdf.cell(0, 8, "Unpaid Room Balances:", ln=True)
+    pdf.cell(0, 8, "Occupied & Unpaid Rooms Details:", ln=True)
     pdf.set_font("Helvetica", "", 10)
-    for r_lbl, g_name, rem in unpaid_rooms:
-        pdf.cell(0, 6, f"- Room {r_lbl}: Due {rem:,.0f}", ln=True)
-    if not unpaid_rooms:
-        pdf.cell(0, 6, "- None", ln=True)
+    for item in unpaid_rooms:
+        if len(item) >= 6:
+            r_no, g_n, rt, srv, pd, rm = item
+            safe_g = str(g_n).encode("latin-1", "ignore").decode("latin-1") or "Guest"
+            pdf.cell(0, 6, f"- Room {r_no} ({safe_g}): Rate={rt:,.0f} + Services={srv:,.0f} | Paid={pd:,.0f} | Remaining={rm:,.0f}", ln=True)
     pdf.ln(4)
     pdf.set_font("Helvetica", "B", 12)
-    pdf.cell(0, 8, "Recent Transactions:", ln=True)
+    pdf.cell(0, 8, "Cashier Transactions:", ln=True)
     pdf.set_font("Helvetica", "", 10)
-    for t_emp, t_kind, t_amt, t_note in txs[:20]:
+    for t_emp, t_kind, t_amt, t_note in txs[:25]:
         sign = "+" if t_kind == "income" else "-"
         safe_note = str(t_note).encode("latin-1", "ignore").decode("latin-1") or t_kind
         pdf.cell(0, 6, f"{sign} {t_amt:,.0f} | {safe_note}", ln=True)
