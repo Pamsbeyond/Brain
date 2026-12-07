@@ -55,7 +55,7 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
     notes_tf = ft.TextField(label=tr(lang, "notes_lbl"), value=r_notes or "")
     send_to_cashier_cb = ft.Checkbox(label=tr(lang, "send_cashier_cb"), value=False)
 
-    srv_cat_dd = ft.Dropdown(value="drinks", expand=True, options=[
+    srv_cat_dd = ft.Dropdown(value="drinks", options=[
         ft.dropdown.Option("drinks", tr(lang, "cat_drinks")),
         ft.dropdown.Option("spa", tr(lang, "cat_spa")),
         ft.dropdown.Option("facilities", tr(lang, "cat_facilities")),
@@ -233,9 +233,9 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
         nav_header(f"{disp_label} | {disp_floor}", show_home),
         ft.Row([label_tf, floor_tf], spacing=8),
         ft.Row([
-            ft.ElevatedButton("وجه بطاقة", icon=ft.icons.CAMERA_ALT, on_click=lambda e: fp_front.pick_files(allow_multiple=False), expand=True),
-            ft.ElevatedButton("ظهر بطاقة", icon=ft.icons.FLIP_CAMERA_ANDROID, on_click=lambda e: fp_back.pick_files(allow_multiple=False), expand=True),
-            ft.ElevatedButton("جواز / دولي", icon=ft.icons.PUBLIC, on_click=lambda e: fp_pass.pick_files(allow_multiple=False), expand=True),
+            ft.ElevatedButton("وجه بطاقة", icon=ft.icons.CAMERA_ALT, on_click=lambda e: fp_front.pick_files(allow_multiple=False, file_type=ft.FilePickerFileType.IMAGE), expand=True),
+            ft.ElevatedButton("ظهر بطاقة", icon=ft.icons.FLIP_CAMERA_ANDROID, on_click=lambda e: fp_back.pick_files(allow_multiple=False, file_type=ft.FilePickerFileType.IMAGE), expand=True),
+            ft.ElevatedButton("جواز / دولي", icon=ft.icons.PUBLIC, on_click=lambda e: fp_pass.pick_files(allow_multiple=False, file_type=ft.FilePickerFileType.IMAGE), expand=True),
         ], spacing=6),
         status_dd, copy_row(name_tf, "الاسم"), copy_row(nid_tf, "الرقم القومي/الجواز"), copy_row(phone_tf, "الهاتف"), copy_row(addr_tf, "العنوان"),
         ft.Row([job_tf, rel_tf], spacing=8),
