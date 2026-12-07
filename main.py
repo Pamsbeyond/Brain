@@ -1,4 +1,4 @@
-import sys, types, os, traceback, csv, shutil, urllib.parse
+import sys, types, os, traceback, csv, shutil, urllib.parse, threading
 from datetime import datetime, date, timedelta
 
 if "certifi" not in sys.modules:
@@ -18,12 +18,8 @@ from lang import tr
 from reports import open_cashier_screen
  
 CURRENCIES = {
-    "EGP": ("ج.م", "EGP"),
-    "SAR": ("ر.س", "SAR"),
-    "AED": ("د.إ", "AED"),
-    "USD": ("$", "USD"),
-    "EUR": ("€", "EUR"),
-    "KWD": ("د.ك", "KWD"),
+    "EGP": ("ج.م", "EGP"), "SAR": ("ر.س", "SAR"), "AED": ("د.إ", "AED"),
+    "USD": ("$", "USD"), "EUR": ("€", "EUR"), "KWD": ("د.ك", "KWD"),
 }
 
 def main(page: ft.Page):
@@ -36,6 +32,23 @@ def main(page: ft.Page):
             "active_emp": None,
             "filter": "all"
         }
+
+        # تسجيل وقت بدء الفترة التجريبية (48 ساعة)
+        if not get_setting(conn, "demo_start", ""):
+            set_setting(conn, "demo_start", datetime.now().isoformat())
+
+        def get_demo_remaining():
+            try:
+                st_dt = datetime.fromisoformat(get_setting(conn, "demo_start", datetime.now().isoformat()))
+                end_dt = st_dt + timedelta(hours=48)
+                rem = end_dt - datetime.now()
+                if rem.total_seconds() <= 0:
+                    return 0, "انتهت الفترة التجريبية"
+                hrs = int(rem.total_seconds() // 3600)
+                mins = int((rem.total_seconds() % 3600) // 60)
+                return rem.total_seconds(), f"متبقي في النسخة التجريبية: {hrs} ساعة و {mins} دقيقة"
+            except Exception:
+                return 3600, "نسخة تجريبية"
 
         def get_curr():
             lang = state.get("lang", "ar")
@@ -111,6 +124,7 @@ def main(page: ft.Page):
             p = palette()
             lang = state.get("lang", "ar")
             dev_code = get_device_code(conn)
+            rem_sec, _ = get_demo_remaining()
             key_tf = ft.TextField(label=tr(lang, "enter_key"), text_align=ft.TextAlign.CENTER)
 
             def do_activate(e):
@@ -119,6 +133,10 @@ def main(page: ft.Page):
                     show_login()
                 else:
                     notify(tr(lang, "act_fail"))
+
+            btns = [ft.ElevatedButton(tr(lang, "activate_now"), icon=ft.icons.VERIFIED, on_click=do_activate, width=300, height=45)]
+            if rem_sec > 0:
+                btns.append(ft.OutlinedButton(tr(lang, "continue_demo"), icon=ft.icons.PLAY_ARROW, on_click=lambda e: show_login(), width=300, height=42))
 
             render_screen([
                 ft.Row([ft.TextButton(tr(lang, "lang_btn"), on_click=lambda e: toggle_lang(show_activation))], alignment=ft.MainAxisAlignment.END),
@@ -131,13 +149,15 @@ def main(page: ft.Page):
                             ft.Text(dev_code, size=24, weight=ft.FontWeight.BOLD, color=p.get("accent")),
                             ft.IconButton(ft.icons.COPY, icon_color=p.get("accent"), on_click=lambda e: copy_text("Device Code", dev_code))
                         ], alignment=ft.MainAxisAlignment.CENTER),
-                        key_tf,
-                        ft.ElevatedButton(tr(lang, "activate_now"), icon=ft.icons.VERIFIED, on_click=do_activate, width=300, height=45),
-                        ft.OutlinedButton(tr(lang, "continue_demo"), icon=ft.icons.PLAY_ARROW, on_click=lambda e: show_login(), width=300, height=42)
+                        key_tf, *btns
                     ], spacing=12, horizontal_alignment=ft.CrossAxisAlignment.CENTER))
             ])
-
         def show_login():
+            if not check_activation(conn):
+                rem_sec, _ = get_demo_remaining()
+                if rem_sec <= 0:
+                    show_activation()
+                    return
             p = palette()
             lang = state.get("lang", "ar")
             emps = conn.execute("SELECT id, name, pin_hash FROM employees").fetchall()
@@ -170,6 +190,11 @@ def main(page: ft.Page):
             p = palette()
             lang = state.get("lang", "ar")
             is_act = check_activation(conn)
+            rem_sec, rem_txt = get_demo_remaining()
+            if not is_act and rem_sec <= 0:
+                show_activation()
+                return
+
             rows = conn.execute("SELECT room_no, room_type, status, guest_name, room_label, floor_name, rate, paid FROM rooms ORDER BY room_no").fetchall()
             filtered = [r for r in rows if state.get("filter") == "all" or r[2] == state.get("filter")]
             grid = ft.GridView(runs_count=3, max_extent=135, child_aspect_ratio=0.95, spacing=8, run_spacing=8)
@@ -220,8 +245,8 @@ def main(page: ft.Page):
                     padding=8, bgcolor="#78350F", border_radius=8,
                     on_click=lambda e: show_activation(),
                     content=ft.Row([
-                        ft.Icon(ft.icons.LOCK_OPEN, color="#FDE68A", size=18),
-                        ft.Text(tr(lang, "demo_limit"), color="#FDE68A", size=11, expand=True)
+                        ft.Icon(ft.icons.TIMER, color="#FDE68A", size=18),
+                        ft.Text(f"{rem_txt} (3 غرف فقط)", color="#FDE68A", size=11, weight=ft.FontWeight.BOLD, expand=True)
                     ])
                 )]
 
@@ -320,15 +345,11 @@ def main(page: ft.Page):
                     bak_name = f"hotel_backup_{datetime.now().strftime('%Y%m%d_%H%M')}.db"
                     bak_path = os.path.join(get_storage_dir(), bak_name)
                     shutil.copyfile(get_db_path(), bak_path)
-                    mgr_wa = get_setting(conn, "manager_whatsapp", info.get("manager_whatsapp", ""))
-                    msg = f"نسخة احتياطية لقاعدة بيانات الفندق محفوظة في مجلد التنزيلات باسم: {bak_name} - جاهزة للرفع على Google Drive"
-                    page.launch_url(build_whatsapp_url(mgr_wa, msg))
-                    notify(f"تم حفظ النسخة: {bak_name}")
+                    page.set_clipboard(bak_path)
+                    notify(f"تم حفظ النسخة في التنزيلات: {bak_name}")
+                    page.launch_url("intent://https://google.com")
                 except Exception as ex:
                     notify(f"خطأ: {ex}")
-
-            def open_gdrive(e):
-                page.launch_url("https://google.com")
 
             def save_set(e):
                 set_setting(conn, "hotel_name", (h_tf.value or "").strip())
@@ -351,7 +372,6 @@ def main(page: ft.Page):
                 apply_page_props()
                 notify("تم حفظ الإعدادات بنجاح!")
                 show_home()
-
             pc_url = get_pc_link()
             render_screen([
                 nav_header(tr(lang, "settings_btn"), show_home),
@@ -360,12 +380,9 @@ def main(page: ft.Page):
                     padding=10, bgcolor=p.get("card"), border_radius=10, border=ft.border.all(1, p.get("accent")),
                     content=ft.Column([
                         ft.Text("☁️ النسخ الاحتياطي و Google Drive", weight=ft.FontWeight.BOLD, color=p.get("accent")),
-                        ft.Row([
-                            ft.ElevatedButton("حفظ نسخة احتياطية", icon=ft.icons.BACKUP, bgcolor="#0284C7", color="#FFFFFF", on_click=backup_database, expand=True),
-                            ft.ElevatedButton("فتح Google Drive", icon=ft.icons.CLOUD_UPLOAD, bgcolor="#16A34A", color="#FFFFFF", on_click=open_gdrive, expand=True),
-                        ], spacing=8),
+                        ft.ElevatedButton("حفظ نسخة وفتح تطبيق Drive", icon=ft.icons.CLOUD_UPLOAD, bgcolor="#16A34A", color="#FFFFFF", on_click=backup_database, width=400),
                         ft.Divider(),
-                        ft.Text("💻 الربط عن طريق الكمبيوتر (نفس الواي فاي):", weight=ft.FontWeight.BOLD, color=p.get("text"), size=12),
+                        ft.Text("💻 رابط الكمبيوتر (افتحه من متصفح الكمبيوتر):", weight=ft.FontWeight.BOLD, color=p.get("text"), size=12),
                         ft.Row([
                             ft.Text(pc_url, size=14, weight=ft.FontWeight.BOLD, color="#38BDF8", expand=True),
                             ft.IconButton(ft.icons.COPY, icon_color=p.get("accent"), on_click=lambda e: copy_text("رابط الكمبيوتر", pc_url))
@@ -390,7 +407,7 @@ def main(page: ft.Page):
                 if txt:
                     page.set_clipboard(txt)
                     page.launch_url(f"whatsapp://send?text={urllib.parse.quote(txt)}")
-                notify("تم تصدير CSV!")
+                notify(f"تم الحفظ في التنزيلات: {out_path}")
             except Exception as ex:
                 notify(f"Error: {ex}")
 
@@ -400,9 +417,15 @@ def main(page: ft.Page):
         page.add(ft.Text("App Error: " + traceback.format_exc(), color="red", selectable=True))
         page.update()
 
+def _start_web_mirror():
+    try:
+        ft.app(target=main, view=ft.AppView.WEB_BROWSER, host="0.0.0.0", port=8550)
+    except Exception:
+        pass
+
 if __name__ == "__main__":
     if "--web" in sys.argv:
         ft.app(target=main, view=ft.AppView.WEB_BROWSER, host="0.0.0.0", port=8550)
     else:
+        threading.Thread(target=_start_web_mirror, daemon=True).start()
         ft.app(target=main)
-
