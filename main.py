@@ -456,20 +456,21 @@ def main(page: ft.Page):
                 mgr_wa = get_setting(conn, "manager_whatsapp", info.get("manager_whatsapp", ""))
                 page.launch_url(build_whatsapp_url(mgr_wa, report_msg))
                 notify("✅ تم تجهيز التقرير الشامل المفصل وفتح واتساب!")
+                             
             except Exception as ex:
                 notify(f"Error: {ex}")
 
-
-def _start_web_mirror():
-    try:
-        ft.app(target=main, view=ft.AppView.WEB_BROWSER, host="0.0.0.0", port=8550)
+        show_login()
     except Exception:
-        pass
+        page.clean()
+        page.add(ft.Text("App Error: " + traceback.format_exc(), color="red", selectable=True))
+        page.update()
 
 if __name__ == "__main__":
     if "--web" in sys.argv:
         ft.app(target=main, view=ft.AppView.WEB_BROWSER, host="0.0.0.0", port=8550)
     else:
         ft.app(target=main)
+
 
 
