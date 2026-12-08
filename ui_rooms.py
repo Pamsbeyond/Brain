@@ -34,7 +34,7 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
     rel_tf = ft.TextField(label=tr(lang, "nat_rel"), value=r_rel or "", expand=True)
 
     summary_lbl = ft.Text(f"الإقامة: {init_rate:,.0f} + الخدمات: {extra_total:,.0f} = الإجمالي: {grand_total:,.0f} {curr}", size=13, color=p.get("sub"))
-    rem_label = ft.Text(f"{tr(lang, 'rem_room')} {rem_amount:,.0f} {curr}", color="#F59E0B" if rem_amount > 0 else "#22C55E", size=16, weight=ft.FontWeight.BOLD)
+    rem_label = ft.Text(f"المتبقي على الغرفة: {rem_amount:,.0f} {curr}", color="#F59E0B" if rem_amount > 0 else "#22C55E", size=17, weight=ft.FontWeight.BOLD)
 
     def recalc_rem(e=None):
         try:
@@ -44,16 +44,26 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
             gt = rt + ext
             rm = max(0.0, gt - pd)
             summary_lbl.value = f"الإقامة: {rt:,.0f} + الخدمات: {ext:,.0f} = الإجمالي: {gt:,.0f} {curr}"
-            rem_label.value = f"{tr(lang, 'rem_room')} {rm:,.0f} {curr}"
+            rem_label.value = f"المتبقي على الغرفة: {rm:,.0f} {curr}"
             rem_label.color = "#F59E0B" if rm > 0 else "#22C55E"
             page.update()
         except ValueError:
             pass
-
     rate_tf = ft.TextField(label=tr(lang, "rate_lbl"), value=f"{init_rate:g}", keyboard_type=ft.KeyboardType.NUMBER, on_change=recalc_rem, expand=True)
     paid_tf = ft.TextField(label=tr(lang, "paid_lbl"), value=f"{prev_paid:g}", keyboard_type=ft.KeyboardType.NUMBER, on_change=recalc_rem, expand=True)
     notes_tf = ft.TextField(label=tr(lang, "notes_lbl"), value=r_notes or "")
     send_to_cashier_cb = ft.Checkbox(label=tr(lang, "send_cashier_cb"), value=False)
+
+    def quick_save_draft():
+        try: rt = float(rate_tf.value or 0)
+        except ValueError: rt = init_rate
+        try: pd = float(paid_tf.value or 0)
+        except ValueError: pd = prev_paid
+        st_val = "occupied" if (name_tf.value or "").strip() and status_dd.value == "vacant" else status_dd.value
+        chk = r_checkin or datetime.now().strftime("%Y-%m-%d %I:%M %p")
+        conn.execute("UPDATE rooms SET status=?, guest_name=?, national_id=?, phone=?, address=?, job=?, religion=?, check_in_date=?, rate=?, paid=?, notes=?, room_label=?, floor_name=? WHERE room_no=?",
+            (st_val, (name_tf.value or "").strip(), (nid_tf.value or "").strip(), (phone_tf.value or "").strip(), (addr_tf.value or "").strip(), (job_tf.value or "").strip(), (rel_tf.value or "").strip(), chk, rt, pd, (notes_tf.value or "").strip(), (label_tf.value or "").strip() or disp_label, (floor_tf.value or "").strip() or disp_floor, room_no))
+        conn.commit()
 
     srv_cat_dd = ft.Dropdown(value="drinks", options=[
         ft.dropdown.Option("drinks", tr(lang, "cat_drinks")),
@@ -68,11 +78,13 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
         try: pr = float(srv_price_tf.value or 0)
         except ValueError: pr = 0.0
         if not item_n or pr <= 0: return notify("أدخل اسم الخدمة والسعر")
+        quick_save_draft()
         add_room_charge(conn, room_no, srv_cat_dd.value, item_n, pr, state.get("active_emp") or "", datetime.now().strftime("%Y-%m-%d %H:%M"))
         notify(f"تمت إضافة {item_n} ({pr:,.0f} {curr})")
         open_room_screen(page, conn, info, state, p, notify, copy_text, render_screen, nav_header, show_home, room_no)
 
     def handle_del_service(cid):
+        quick_save_draft()
         delete_room_charge(conn, cid)
         open_room_screen(page, conn, info, state, p, notify, copy_text, render_screen, nav_header, show_home, room_no)
 
@@ -102,8 +114,10 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
             nid_tf.value = res.get("nid") or nid_tf.value
             name_tf.value = res.get("name") or name_tf.value
             addr_tf.value = res.get("address") or addr_tf.value
+            if status_dd.value == "vacant": status_dd.value = "occupied"
+            quick_save_draft()
             page.update()
-            notify("تم استخراج بيانات الوجه بنجاح!")
+            notify("تم استخراج بيانات الوجه وحفظها!")
         else: notify(f"خطأ: {res.get('text', '')}")
 
     def on_ocr_back(e: ft.FilePickerResultEvent):
@@ -113,8 +127,9 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
         if res.get("ok"):
             job_tf.value = res.get("job") or job_tf.value
             rel_tf.value = res.get("religion") or rel_tf.value
+            quick_save_draft()
             page.update()
-            notify("تم استخراج بيانات الظهر بنجاح!")
+            notify("تم استخراج بيانات الظهر وحفظها!")
         else: notify(f"خطأ: {res.get('text', '')}")
 
     def on_ocr_passport(e: ft.FilePickerResultEvent):
@@ -126,14 +141,33 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
             name_tf.value = res.get("name") or name_tf.value
             rel_tf.value = res.get("nationality") or rel_tf.value
             if res.get("nationality") and not addr_tf.value: addr_tf.value = res.get("nationality")
+            if status_dd.value == "vacant": status_dd.value = "occupied"
+            quick_save_draft()
             page.update()
-            notify("تم استخراج بيانات الجواز!")
+            notify("تم استخراج بيانات الجواز وحفظها!")
         else: notify(f"خطأ: {res.get('text', '')}")
 
     fp_front, fp_back, fp_pass = ft.FilePicker(on_result=on_ocr_front), ft.FilePicker(on_result=on_ocr_back), ft.FilePicker(on_result=on_ocr_passport)
     page.overlay.extend([fp_front, fp_back, fp_pass])
 
+    def open_gov_portal(e):
+        quick_save_draft()
+        nid_clean = (nid_tf.value or "").strip()
+        parsed = parse_egyptian_id(nid_clean) or {}
+        rec = format_gov_record(
+            label_tf.value or disp_label, name_tf.value or "-", nid_clean or "-",
+            addr_tf.value or "-", phone_tf.value or "-", r_checkin or datetime.now().strftime("%Y-%m-%d %I:%M %p"),
+            parsed.get("governorate", ""), parsed.get("birth_date", ""), parsed.get("gender", ""),
+            job_tf.value or "-", rel_tf.value or "-"
+        )
+        page.set_clipboard(rec)
+        gov_url = get_setting(conn, "gov_portal_url", info.get("gov_portal_url", "https://digital.gov.eg")).strip()
+        if not gov_url.startswith("http"):
+            gov_url = "https://" + gov_url
+        page.launch_url(gov_url)
+        notify("تم نسخ بيانات النزيل وفتح الموقع الحكومي!")
     def send_gov_whatsapp(e):
+        quick_save_draft()
         nid_clean = (nid_tf.value or "").strip()
         parsed = parse_egyptian_id(nid_clean) or {}
         rec = format_gov_record(
@@ -148,6 +182,7 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
         notify("تم نسخ السجل الحكومي وفتح واتساب!")
 
     def send_guest_invoice_wa(e):
+        quick_save_draft()
         try:
             rt = float(rate_tf.value or 0)
             pd = float(paid_tf.value or 0)
@@ -171,6 +206,16 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
         page.launch_url(build_whatsapp_url(phone_tf.value or "", msg))
         notify("تم نسخ الفاتورة وفتح واتساب!")
 
+    def do_checkout(e):
+        new_label = (label_tf.value or "").strip() or f"{tr(lang, 'room_prefix')} {room_no}"
+        new_floor = (floor_tf.value or "").strip() or tr(lang, "floor_default")
+        clear_room_charges(conn, room_no)
+        conn.execute("UPDATE rooms SET status='vacant', guest_name='', national_id='', phone='', address='', job='', religion='', check_in_date='', rate=0, paid=0, notes='', room_label=?, floor_name=? WHERE room_no=?",
+            (new_label, new_floor, room_no))
+        conn.commit()
+        notify("✅ تمت مغادرة النزيل وتصفير الحسابات بنجاح!")
+        show_home()
+
     def save_room(e):
         try:
             rate_val = float(rate_tf.value or 0)
@@ -185,12 +230,7 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
         ext_now = get_room_charges_total(conn, room_no)
 
         if status_dd.value == "vacant":
-            clear_room_charges(conn, room_no)
-            conn.execute("UPDATE rooms SET status='vacant', guest_name='', national_id='', phone='', address='', job='', religion='', check_in_date='', rate=0, paid=0, notes='', room_label=?, floor_name=? WHERE room_no=?",
-                (new_label, new_floor, room_no))
-            conn.commit()
-            notify("تم إخلاء الغرفة وتصفير حساباتها")
-            show_home()
+            do_checkout(e)
             return
 
         last_ho = conn.execute("SELECT created_at FROM handovers ORDER BY id DESC LIMIT 1").fetchone()
@@ -231,6 +271,8 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
 
     render_screen([
         nav_header(f"{disp_label} | {disp_floor}", show_home),
+        ft.Container(padding=10, bgcolor=p.get("card"), border_radius=8, border=ft.border.all(1, "#F59E0B" if rem_amount > 0 else "#22C55E"),
+            content=ft.Column([rem_label, summary_lbl], spacing=2)),
         ft.Row([label_tf, floor_tf], spacing=8),
         ft.Row([
             ft.ElevatedButton("وجه بطاقة", icon=ft.icons.CAMERA_ALT, on_click=lambda e: fp_front.pick_files(allow_multiple=False, file_type=ft.FilePickerFileType.IMAGE), expand=True),
@@ -246,9 +288,11 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
                 ft.Row([rate_tf, paid_tf], spacing=8), summary_lbl, rem_label,
             ], spacing=6)),
         notes_tf, send_to_cashier_cb,
+        ft.ElevatedButton("🌐 الرفع على الموقع الحكومي (نسخ وفتح)", icon=ft.icons.LANGUAGE, bgcolor="#7C3AED", color="#FFFFFF", on_click=open_gov_portal, width=400, height=44),
         ft.Row([
             ft.ElevatedButton("ترحيل السجل واتساب", icon=ft.icons.SHARE, bgcolor="#0284C7", color="#FFFFFF", on_click=send_gov_whatsapp, expand=True),
             ft.ElevatedButton("فاتورة النزيل واتساب", icon=ft.icons.RECEIPT_LONG, bgcolor="#16A34A", color="#FFFFFF", on_click=send_guest_invoice_wa, expand=True),
         ], spacing=8),
-        ft.ElevatedButton("حفظ البيانات / Save", icon=ft.icons.SAVE, bgcolor="#22C55E", color="#FFFFFF", on_click=save_room, width=400, height=48)
+        ft.ElevatedButton("حفظ البيانات / Save", icon=ft.icons.SAVE, bgcolor="#22C55E", color="#FFFFFF", on_click=save_room, width=400, height=48),
+        ft.ElevatedButton("🚪 مغادرة النزيل وتصفير الحساب (Check-Out)", icon=ft.icons.EXIT_TO_APP, bgcolor="#DC2626", color="#FFFFFF", on_click=do_checkout, width=400, height=46)
     ])
