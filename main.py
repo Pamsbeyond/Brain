@@ -401,27 +401,64 @@ def main(page: ft.Page):
 
         def export_csv(days=0):
             try:
-                tag = f"last_{days}d" if days > 0 else "all"
-                out_path = os.path.join(get_storage_dir(), f"hotel_{tag}_{date.today().isoformat()}.csv")
-                q = "SELECT * FROM gov_logs" if days == 0 else f"SELECT * FROM gov_logs WHERE created_at >= '{(datetime.now() - timedelta(days=days)).strftime('%Y-%m-%d')}'"
-                logs = conn.execute(q).fetchall()
-                with open(out_path, "w", newline="", encoding="utf-8-sig") as f:
-                    w = csv.writer(f)
-                    w.writerow(["ID", "Room", "Name", "ID/Passport", "Birth", "Gender", "Gov/Country", "Address", "Job", "Nat/Rel", "Phone", "CheckIn", "Staff", "Status", "Created"])
-                    w.writerows(logs)
-                txt = "\n".join([f"Room {r[1]} | {r[2]} | {r[3]} | {r[11]}" for r in logs[:30]])
-                if txt:
-                    page.set_clipboard(txt)
-                    page.launch_url(f"whatsapp://send?text={urllib.parse.quote(txt)}")
-                notify(f"تم الحفظ في التنزيلات: {out_path}")
+                curr = get_curr()
+                h_name = get_setting(conn, "hotel_name", info.get("hotel_name", "الفندق"))
+                title_lbl = "تقرير اليوم" if days == 1 else ("التقرير الأسبوعي (7 أيام)" if days == 7 else ("التقرير الشهري (30 يوماً)" if days == 30 else "التقرير الشامل الكامل"))
+                
+                occ_rooms = conn.execute("SELECT room_no, room_label, guest_name, national_id, phone, address, job, check_in_date, rate, paid FROM rooms WHERE status='occupied' ORDER BY room_no").fetchall()
+                tot_rate, tot_srv, tot_paid, tot_rem = 0.0, 0.0, 0.0, 0.0
+                rooms_txt = []
+
+                for r_no, r_lbl, g_n, nid, ph, addr, jb, chk, rt, pd in occ_rooms:
+                    rt, pd = float(rt or 0), float(pd or 0)
+                    srvs = conn.execute("SELECT item_name, price FROM room_charges WHERE room_no=?", (r_no,)).fetchall()
+                    srv_sum = sum(float(s[1] or 0) for s in srvs)
+                    srv_det = "، ".join([f"{s[0]}({float(s[1]):,.0f})" for s in srvs]) or "لا يوجد"
+                    tot = rt + srv_sum
+                    rm = max(0.0, tot - pd)
+                    tot_rate += rt
+                    tot_srv += srv_sum
+                    tot_paid += pd
+                    tot_rem += rm
+                    u_name = (r_lbl or "").strip() or f"غرفة {r_no}"
+                    rooms_txt.append(
+                        f"🏠 *{u_name}* | النزيل: *{g_n or '-'}*\n"
+                        f"   📞 هاتف: {ph or '-'} | 🆔 {nid or '-'}\n"
+                        f"   📍 عنوان: {addr or '-'} | 💼 عمل: {jb or '-'}\n"
+                        f"   🛎️ خدمات: {srv_det}\n"
+                        f"   💵 إقامة: {rt:,.0f} + خدمات: {srv_sum:,.0f} = *{tot:,.0f} {curr}*\n"
+                        f"   ✅ مدفوع: {pd:,.0f} | ⚠️ *متبقي: {rm:,.0f} {curr}*"
+                    )
+
+                q_tx = "SELECT kind, amount FROM transactions" if days == 0 else f"SELECT kind, amount FROM transactions WHERE created_at >= '{(datetime.now() - timedelta(days=days)).strftime('%Y-%m-%d')}'"
+                txs = conn.execute(q_tx).fetchall()
+                inc_sum = sum(float(t[1] or 0) for t in txs if t[0] == "income")
+                exp_sum = sum(float(t[1] or 0) for t in txs if t[0] == "expense")
+
+                report_msg = (
+                    f"📊 *{h_name} - {title_lbl}*\n"
+                    f"📅 التاريخ: {datetime.now().strftime('%Y-%m-%d %I:%M %p')}\n"
+                    f"━━━━━━━━━━━━━━\n"
+                    f"🏨 *الغرف المشغولة ({len(occ_rooms)} غرفة):*\n\n"
+                    + ("\n\n".join(rooms_txt) if rooms_txt else "لا توجد غرف مشغولة حالياً") +
+                    f"\n━━━━━━━━━━━━━━\n"
+                    f"💰 *ملخص الحسابات والإجماليات:*\n"
+                    f"• إجمالي الإقامة: *{tot_rate:,.0f} {curr}*\n"
+                    f"• إجمالي الخدمات: *{tot_srv:,.0f} {curr}*\n"
+                    f"• إجمالي المدفوع بالغرف: *{tot_paid:,.0f} {curr}*\n"
+                    f"⚠️ *إجمالي المتبقي بالخارج:* *{tot_rem:,.0f} {curr}*\n"
+                    f"• وارد الكاشير بالفترة: *{inc_sum:,.0f} {curr}*\n"
+                    f"• مصروفات الفترة: *{exp_sum:,.0f} {curr}*\n"
+                    f"💎 *صافي الخزينة:* *{(inc_sum - exp_sum):,.0f} {curr}*"
+                )
+
+                page.set_clipboard(report_msg)
+                mgr_wa = get_setting(conn, "manager_whatsapp", info.get("manager_whatsapp", ""))
+                page.launch_url(build_whatsapp_url(mgr_wa, report_msg))
+                notify("✅ تم تجهيز التقرير الشامل المفصل وفتح واتساب!")
             except Exception as ex:
                 notify(f"Error: {ex}")
 
-        show_login()
-    except Exception:
-        page.clean()
-        page.add(ft.Text("App Error: " + traceback.format_exc(), color="red", selectable=True))
-        page.update()
 
 def _start_web_mirror():
     try:
