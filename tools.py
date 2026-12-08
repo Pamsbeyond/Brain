@@ -145,27 +145,50 @@ def build_whatsapp_url(phone_number: str, message_text: str):
     return f"whatsapp://send?phone={clean}&text={enc}" if clean else f"whatsapp://send?text={enc}"
 
 def generate_shift_pdf(out_path: str, hotel_name: str, logo_path: str, emp_name: str, inc: float, exp: float, net: float, txs: list, unpaid_rooms: list, notes: list, logs: list):
-    from fpdf import FPDF
-    pdf = FPDF()
-    pdf.add_page()
-    pdf.set_font("Helvetica", "B", 16)
-    pdf.cell(0, 10, f"Detailed Shift Report - {datetime.now().strftime('%Y-%m-%d %H:%M')}", ln=True, align="C")
-    pdf.set_font("Helvetica", "B", 12)
-    pdf.cell(0, 8, f"Income: {inc:,.0f} | Expenses: {exp:,.0f} | Net Cash: {net:,.0f}", ln=True, align="C")
-    pdf.ln(5)
-    pdf.set_font("Helvetica", "B", 12)
-    pdf.cell(0, 8, "Occupied & Unpaid Rooms Details:", ln=True)
-    pdf.set_font("Helvetica", "", 10)
+    lines = [
+        f"SHIFT REPORT - {datetime.now().strftime('%Y-%m-%d %H:%M')}",
+        f"Income: {inc:,.0f} | Expenses: {exp:,.0f} | Net Cash: {net:,.0f}",
+        "--------------------------------------------------",
+        "OCCUPIED & UNPAID ROOMS:"
+    ]
     for item in unpaid_rooms:
         if len(item) >= 6:
             r_no, g_n, rt, srv, pd, rm = item
-            pdf.cell(0, 6, f"- Room {r_no}: Rate={rt:,.0f} + Services={srv:,.0f} | Paid={pd:,.0f} | Remaining={rm:,.0f}", ln=True)
-    pdf.ln(4)
-    pdf.set_font("Helvetica", "B", 12)
-    pdf.cell(0, 8, "Cashier Transactions:", ln=True)
-    pdf.set_font("Helvetica", "", 10)
+            lines.append(f"Room {r_no}: Rate={rt:,.0f} + Srv={srv:,.0f} | Paid={pd:,.0f} | Rem={rm:,.0f}")
+    lines.append("--------------------------------------------------")
+    lines.append("CASHIER TRANSACTIONS:")
     for t_emp, t_kind, t_amt, t_note in txs[:25]:
         sign = "+" if t_kind == "income" else "-"
-        pdf.cell(0, 6, f"{sign} {t_amt:,.0f} | {t_kind}", ln=True)
-    pdf.output(out_path)
+        lines.append(f"{sign} {t_amt:,.0f} ({t_kind})")
+
+    y = 780
+    stream_cmds = ["BT", "/F1 11 Tf"]
+    for line in lines:
+        safe = line.encode("ascii", "ignore").decode("ascii").replace("(", "[").replace(")", "]")
+        stream_cmds.append(f"1 0 0 1 40 {y} Tm ({safe}) Tj")
+        y -= 16
+        if y < 50: break
+    stream_cmds.append("ET")
+    stream = "\n".join(stream_cmds).encode("ascii")
+
+    objs = [
+        b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+        b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+        b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n",
+        f"4 0 obj << /Length {len(stream)} >> stream\n".encode("ascii") + stream + b"\nendstream\nendobj\n",
+        b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n"
+    ]
+    pdf = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for o in objs:
+        offsets.append(len(pdf))
+        pdf.extend(o)
+    xref_pos = len(pdf)
+    pdf.extend(f"xref\n0 {len(objs)+1}\n0000000000 65535 f \n".encode("ascii"))
+    for off in offsets:
+        pdf.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+    pdf.extend(f"trailer << /Size {len(objs)+1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF".encode("ascii"))
+    with open(out_path, "wb") as f:
+        f.write(pdf)
     return out_path
+
