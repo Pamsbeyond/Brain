@@ -26,3 +26,16 @@ package = "com.hotel.manager.app"
 min_sdk_version = 24
 target_sdk_version = 34
 split_per_abi = false
+
+[tool.flet.android.permission]
+"android.permission.INTERNET" = true
+"android.permission.ACCESS_NETWORK_STATE" = true
+"android.permission.ACCESS_WIFI_STATE" = true
+"android.permission.CAMERA" = true
+"android.permission.READ_EXTERNAL_STORAGE" = true
+"android.permission.WRITE_EXTERNAL_STORAGE" = true
+"android.permission.READ_MEDIA_IMAGES" = true
+
+[tool.flet.android.feature]
+"android.hardware.camera" = false
+"android.hardware.camera.autofocus" = false
