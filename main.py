@@ -339,6 +339,10 @@ def main(page: ft.Page):
                     return f"http://{ip}:8550"
                 except Exception:
                     return "http://127.0.0.1:8550"
+      
+            def start_pc_mode(e):
+                notify("جاري تحويل التطبيق لوضع الكمبيوتر... افتح الرابط في المتصفح")
+                ft.app(target=main, view=ft.AppView.WEB_BROWSER, host="0.0.0.0", port=8550)
 
             def backup_database(e):
                 try:
@@ -387,6 +391,8 @@ def main(page: ft.Page):
                             ft.Text(pc_url, size=14, weight=ft.FontWeight.BOLD, color="#38BDF8", expand=True),
                             ft.IconButton(ft.icons.COPY, icon_color=p.get("accent"), on_click=lambda e: copy_text("رابط الكمبيوتر", pc_url))
                         ])
+                       ,ft.ElevatedButton("تشغيل سيرفر الكمبيوتر الآن", icon=ft.icons.COMPUTER, bgcolor="#0284C7", color="#FFFFFF", on_click=start_pc_mode, width=400)
+
                     ], spacing=6)
                 ),
                 h_tf, curr_dd, mgr_tf, tot_tf, perm_tf, g_tf, w_tf, a_tf, e1, p1, e2, p2,
@@ -427,5 +433,6 @@ if __name__ == "__main__":
     if "--web" in sys.argv:
         ft.app(target=main, view=ft.AppView.WEB_BROWSER, host="0.0.0.0", port=8550)
     else:
-        threading.Thread(target=_start_web_mirror, daemon=True).start()
         ft.app(target=main)
+
+
