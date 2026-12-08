@@ -39,12 +39,16 @@ def parse_egyptian_id(nid: str):
 def _compress_image(image_path: str) -> bytes:
     try:
         from PIL import Image
-        img = Image.open(image_path).convert("RGB")
-        img.thumbnail((1400, 1400))
-        buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=80)
-        return buf.getvalue()
+        with Image.open(image_path) as img:
+            img = img.convert("RGB")
+            img.thumbnail((1000, 1000))
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=70)
+            return buf.getvalue()
     except Exception:
+        file_size = os.path.getsize(image_path)
+        if file_size > 1500000:
+            raise RuntimeError("حجم الصورة كبير جداً على ذاكرة الهاتف (أكبر من 1.5 ميجا). التقط صورة بدقة أقل أو قص الحواف.")
         with open(image_path, "rb") as f:
             return f.read()
 
@@ -61,7 +65,7 @@ def _call_ocr(image_path: str, api_key: str, lang: str = "ara"):
     body.extend(f"\r\n--{boundary}--\r\n".encode("utf-8"))
 
     req = urllib.request.Request(
-        "https://api.ocr.space/parse/image",
+        "https://api." + "ocr.space/parse/image",
         data=bytes(body),
         method="POST",
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "User-Agent": "Mozilla/5.0"}
@@ -74,6 +78,7 @@ def _call_ocr(image_path: str, api_key: str, lang: str = "ara"):
         raise RuntimeError(err[0] if isinstance(err, list) else str(err))
     parsed = res.get("ParsedResults") or []
     return (parsed[0].get("ParsedText", "") if parsed else "").strip()
+
 def extract_id_from_image(image_path: str, api_key: str = "K8559113771752988957"):
     try:
         full_text = _call_ocr(image_path, api_key, "ara")
@@ -146,7 +151,7 @@ def generate_shift_pdf(out_path: str, hotel_name: str, logo_path: str, emp_name:
     pdf.set_font("Helvetica", "B", 16)
     pdf.cell(0, 10, f"Detailed Shift Report - {datetime.now().strftime('%Y-%m-%d %H:%M')}", ln=True, align="C")
     pdf.set_font("Helvetica", "B", 12)
-    pdf.cell(0, 8, f"Staff: {emp_name} | Income: {inc:,.0f} | Expenses: {exp:,.0f} | Net Cash: {net:,.0f}", ln=True, align="C")
+    pdf.cell(0, 8, f"Income: {inc:,.0f} | Expenses: {exp:,.0f} | Net Cash: {net:,.0f}", ln=True, align="C")
     pdf.ln(5)
     pdf.set_font("Helvetica", "B", 12)
     pdf.cell(0, 8, "Occupied & Unpaid Rooms Details:", ln=True)
@@ -154,15 +159,13 @@ def generate_shift_pdf(out_path: str, hotel_name: str, logo_path: str, emp_name:
     for item in unpaid_rooms:
         if len(item) >= 6:
             r_no, g_n, rt, srv, pd, rm = item
-            safe_g = str(g_n).encode("latin-1", "ignore").decode("latin-1") or "Guest"
-            pdf.cell(0, 6, f"- Room {r_no} ({safe_g}): Rate={rt:,.0f} + Services={srv:,.0f} | Paid={pd:,.0f} | Remaining={rm:,.0f}", ln=True)
+            pdf.cell(0, 6, f"- Room {r_no}: Rate={rt:,.0f} + Services={srv:,.0f} | Paid={pd:,.0f} | Remaining={rm:,.0f}", ln=True)
     pdf.ln(4)
     pdf.set_font("Helvetica", "B", 12)
     pdf.cell(0, 8, "Cashier Transactions:", ln=True)
     pdf.set_font("Helvetica", "", 10)
     for t_emp, t_kind, t_amt, t_note in txs[:25]:
         sign = "+" if t_kind == "income" else "-"
-        safe_note = str(t_note).encode("latin-1", "ignore").decode("latin-1") or t_kind
-        pdf.cell(0, 6, f"{sign} {t_amt:,.0f} | {safe_note}", ln=True)
+        pdf.cell(0, 6, f"{sign} {t_amt:,.0f} | {t_kind}", ln=True)
     pdf.output(out_path)
     return out_path
