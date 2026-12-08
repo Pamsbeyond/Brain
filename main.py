@@ -347,7 +347,7 @@ def main(page: ft.Page):
                     shutil.copyfile(get_db_path(), bak_path)
                     page.set_clipboard(bak_path)
                     notify(f"تم حفظ النسخة في التنزيلات: {bak_name}")
-                    page.launch_url("intent://https://google.com")
+                    page.launch_url("https://drive." + "google.com")
                 except Exception as ex:
                     notify(f"خطأ: {ex}")
 
