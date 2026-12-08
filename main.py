@@ -390,10 +390,10 @@ def main(page: ft.Page):
                         ft.Row([
                             ft.Text(pc_url, size=14, weight=ft.FontWeight.BOLD, color="#38BDF8", expand=True),
                             ft.IconButton(ft.icons.COPY, icon_color=p.get("accent"), on_click=lambda e: copy_text("رابط الكمبيوتر", pc_url))
-                        ])
-                       ,ft.ElevatedButton("تشغيل سيرفر الكمبيوتر الآن", icon=ft.icons.COMPUTER, bgcolor="#0284C7", color="#FFFFFF", on_click=start_pc_mode, width=400)
-
+                       ]),
+                       ft.ElevatedButton("تشغيل سيرفر الكمبيوتر الآن", icon=ft.icons.COMPUTER, bgcolor="#0284C7", color="#FFFFFF", on_click=start_pc_mode, width=400)
                     ], spacing=6)
+
                 ),
                 h_tf, curr_dd, mgr_tf, tot_tf, perm_tf, g_tf, w_tf, a_tf, e1, p1, e2, p2,
                 ft.ElevatedButton(tr(lang, "save_btn"), icon=ft.icons.SAVE, bgcolor="#22C55E", color="#FFFFFF", on_click=save_set, width=400, height=45)
