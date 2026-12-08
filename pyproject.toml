@@ -6,9 +6,6 @@ readme = "README.md"
 requires-python = ">=3.9"
 dependencies = [
     "flet==0.21.2",
-    "fpdf2",
-    "arabic-reshaper",
-    "python-bidi",
 ]
 
 [tool.flet]
