@@ -106,10 +106,22 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
             ft.Text(f"{tr(lang, 'srv_total')} {extra_total:,.0f} {curr}", weight=ft.FontWeight.BOLD, color="#38BDF8", size=13)
         ], spacing=6)
     )
+    
+    def _safe_file_path(e: ft.FilePickerResultEvent):
+        if not e.files:
+            return None
+        f = e.files[0]
+        p_str = getattr(f, "path", None)
+        if not p_str or str(p_str).startswith("content://"):
+            notify("⚠️ هاتفك يمنع الوصول المباشر للمسار؛ اختر الصورة من مجلد الصور (DCIM/Pictures) وليس (الأخيرة/Recent)")
+            return None
+        return p_str
+
     def on_ocr_front(e: ft.FilePickerResultEvent):
-        if not e.files: return
+        fpath = _safe_file_path(e)
+        if not fpath: return
         notify("جاري قراءة وجه البطاقة...")
-        res = extract_id_from_image(e.files[0].path, get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "")))
+        res = extract_id_from_image(fpath, get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "")))
         if res.get("ok"):
             nid_tf.value = res.get("nid") or nid_tf.value
             name_tf.value = res.get("name") or name_tf.value
@@ -121,9 +133,10 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
         else: notify(f"خطأ: {res.get('text', '')}")
 
     def on_ocr_back(e: ft.FilePickerResultEvent):
-        if not e.files: return
+        fpath = _safe_file_path(e)
+        if not fpath: return
         notify("جاري قراءة ظهر البطاقة...")
-        res = extract_id_back_from_image(e.files[0].path, get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "")))
+        res = extract_id_back_from_image(fpath, get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "")))
         if res.get("ok"):
             job_tf.value = res.get("job") or job_tf.value
             rel_tf.value = res.get("religion") or rel_tf.value
@@ -133,9 +146,10 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
         else: notify(f"خطأ: {res.get('text', '')}")
 
     def on_ocr_passport(e: ft.FilePickerResultEvent):
-        if not e.files: return
+        fpath = _safe_file_path(e)
+        if not fpath: return
         notify("جاري قراءة الجواز الدولي...")
-        res = extract_passport_from_image(e.files[0].path, get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "")))
+        res = extract_passport_from_image(fpath, get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "")))
         if res.get("ok"):
             nid_tf.value = res.get("passport_no") or nid_tf.value
             name_tf.value = res.get("name") or name_tf.value
@@ -146,9 +160,6 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
             page.update()
             notify("تم استخراج بيانات الجواز وحفظها!")
         else: notify(f"خطأ: {res.get('text', '')}")
-
-    fp_front, fp_back, fp_pass = ft.FilePicker(on_result=on_ocr_front), ft.FilePicker(on_result=on_ocr_back), ft.FilePicker(on_result=on_ocr_passport)
-    page.overlay.extend([fp_front, fp_back, fp_pass])
 
     def open_gov_portal(e):
         quick_save_draft()
@@ -188,23 +199,34 @@ def open_room_screen(page, conn, info, state, p, notify, copy_text, render_scree
             pd = float(paid_tf.value or 0)
         except ValueError:
             rt, pd = init_rate, prev_paid
-        ext = get_room_charges_total(conn, room_no)
+        charges_list = get_room_charges(conn, room_no)
+        ext = sum(c[3] for c in charges_list)
         tot = rt + ext
         rm = max(0.0, tot - pd)
         h_name = get_setting(conn, "hotel_name", info.get("hotel_name", "الفندق"))
+        srv_lines = "\n".join([f"   - {c[2]}: {c[3]:,.0f} {curr}" for c in charges_list]) or "   - لا يوجد"
         msg = (
-            f"🏨 *{h_name} - بيان حساب وحدة*\n"
+            f"🏨 *{h_name} - فاتورة تفصيلية*\n"
+            f"━━━━━━━━━━━━━━\n"
             f"• الوحدة: *{label_tf.value or disp_label}* ({floor_tf.value or disp_floor})\n"
             f"• النزيل: *{name_tf.value or '-'}*\n"
+            f"• الهوية/الجواز: *{nid_tf.value or '-'}*\n"
+            f"• الهاتف: *{phone_tf.value or '-'}*\n"
+            f"• العنوان: *{addr_tf.value or '-'}*\n"
+            f"• المهنة: *{job_tf.value or '-'}*\n"
+            f"━━━━━━━━━━━━━━\n"
             f"• الإقامة: *{rt:,.0f} {curr}*\n"
-            f"• الخدمات الإضافية: *{ext:,.0f} {curr}*\n"
-            f"• الإجمالي: *{tot:,.0f} {curr}*\n"
-            f"• المدفوع: *{pd:,.0f} {curr}*\n"
+            f"• الخدمات الإضافية:\n{srv_lines}\n"
+            f"• إجمالي الخدمات: *{ext:,.0f} {curr}*\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"💰 الإجمالي الكلي: *{tot:,.0f} {curr}*\n"
+            f"✅ المدفوع: *{pd:,.0f} {curr}*\n"
             f"⚠️ *المتبقي:* *{rm:,.0f} {curr}*"
         )
         page.set_clipboard(msg)
         page.launch_url(build_whatsapp_url(phone_tf.value or "", msg))
-        notify("تم نسخ الفاتورة وفتح واتساب!")
+        notify("تم نسخ الفاتورة التفصيلية وفتح واتساب!")
+
 
     def do_checkout(e):
         new_label = (label_tf.value or "").strip() or f"{tr(lang, 'room_prefix')} {room_no}"
