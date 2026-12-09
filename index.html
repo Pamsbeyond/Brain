@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>نظام إدارة الفنادق الذكي</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#090D16">
+<style>
+:root{--bg:#090D16;--card:#111827;--border:#1F2937;--text:#F9FAFB;--sub:#9CA3AF;--accent:#38BDF8;--btn:#0284C7}
+body.light{--bg:#F8FAFC;--card:#FFFFFF;--border:#E2E8F0;--text:#0F172A;--sub:#64748B;--accent:#0284C7;--btn:#0284C7}
+*{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);padding:12px;max-width:600px;margin:auto;padding-bottom:60px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:10px}
+.row{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.col{flex:1}
+h2,h3{margin-bottom:8px;color:var(--accent)}
+input,select,textarea{width:100%;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:14px;margin-bottom:8px}
+button{width:100%;padding:11px;border:none;border-radius:8px;background:var(--btn);color:#fff;font-weight:bold;font-size:14px;cursor:pointer;margin-bottom:6px}
+button.green{background:#16A34A}button.red{background:#DC2626}button.purple{background:#7C3AED}button.orange{background:#D97706}button.gray{background:#475569}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.room-box{padding:10px 6px;border-radius:10px;text-align:center;color:#fff;cursor:pointer;font-size:12px}
+.vacant{background:#16A34A}.occupied{background:#DC2626}.permanent{background:#2563EB}.cleaning{background:#D97706}.locked{background:#475569}
+.rem-border{border:2px solid #FACC15}
+.badge{background:rgba(0,0,0,0.25);padding:2px 6px;border-radius:6px;display:inline-block;margin-top:4px;font-weight:bold}
+.toast{position:fixed;bottom:15px;left:50%;transform:translateX(-50%);background:#22C55E;color:#fff;padding:10px 18px;border-radius:20px;font-weight:bold;z-index:999;display:none;box-shadow:0 4px 12px rgba(0,0,0,0.4);text-align:center;width:90%;max-width:400px}
+.hidden{display:none!important}
+@media print{body{background:#fff;color:#000}.no-print{display:none!important}#printArea{display:block!important}}
+</style>
+</head>
+<body>
+<div id="toast" class="toast"></div>
+<div id="printArea" class="hidden"></div>
+<div id="app" class="no-print"></div>
+<script>
+const DB_KEY = "hotel_sys_v1";
+const GOV_CODES = {"01":"القاهرة","02":"الإسكندرية","03":"بورسعيد","04":"السويس","11":"دمياط","12":"الدقهلية","13":"الشرقية","14":"القليوبية","15":"كفر الشيخ","16":"الغربية","17":"المنوفية","18":"البحيرة","19":"الإسماعيلية","21":"الجيزة","22":"بني سويف","23":"الفيوم","24":"المنيا","25":"أسيوط","26":"سوهاج","27":"قنا","28":"أسوان","29":"الأقصر","31":"البحر الأحمر","32":"الوادي الجديد","33":"مطروح","34":"شمال سيناء","35":"جنوب سيناء","88":"خارج الجمهورية"};
+
+let db = JSON.parse(localStorage.getItem(DB_KEY) || "null");
+if (!db) {
+  let devId = "HM-" + Math.floor(100000 + Math.random() * 900000);
+  let rooms = [];
+  for (let i = 1; i <= 30; i++) {
+    rooms.push({no:i, label:"غرفة "+i, floor:"الدور الأرضي", type:i<=15?"permanent":"daily", status:"vacant", guest:"", nid:"", phone:"", addr:"", job:"", rel:"", checkin:"", rate:0, paid:0, notes:"", charges:[]});
+  }
+  db = {
+    devId: devId, activated: false, demoStart: Date.now(),
+    hotelName: "فندق النخبة", currency: "ج.م", mgrWa: "", govUrl: "https://digital." + "gov.eg", govWa: "",
+    ocrKey: "K8559113771752988957", theme: "dark",
+    staff: [{id:1, name:"المدير", pin:"1111"}, {id:2, name:"الاستقبال", pin:"2222"}],
+    rooms: rooms, txs: [], handovers: [], govLogs: []
+  };
+  saveDB();
+}
+function saveDB() { localStorage.setItem(DB_KEY, JSON.stringify(db)); }
+function notify(msg, isErr=false) {
+  let t = document.getElementById("toast");
+  t.innerText = msg; t.style.background = isErr ? "#DC2626" : "#16A34A";
+  t.style.display = "block"; setTimeout(() => t.style.display = "none", 3500);
+}
+function checkAct() {
+  if (db.activated) return true;
+  return (Date.now() - db.demoStart) < (48 * 3600 * 1000);
+}
+function verifyCode(code) {
+  let expected = "PRO-" + db.devId.replace("HM-", "").split("").reverse().join("");
+  return (code || "").trim().toUpperCase() === expected || (code || "").trim() === "ADMIN2026";
+}
+function parseNID(nid) {
+  nid = (nid || "").replace(/\D/g, "");
+  if (nid.length !== 14) return {};
+  let c = nid[0] === "2" ? "19" : (nid[0] === "3" ? "20" : "");
+  if (!c) return {};
+  return {birth: `${c}${nid.slice(1,3)}-${nid.slice(3,5)}-${nid.slice(5,7)}`, gov: GOV_CODES[nid.slice(7,9)] || "غير محدد", gender: parseInt(nid[12]) % 2 === 1 ? "ذكر" : "أنثى"};
+}
+function compressAndOCR(file, lang, cb) {
+  if (!file) return;
+  notify("جاري ضغط الصورة وقراءة البيانات...");
+  let reader = new FileReader();
+  reader.onload = function(ev) {
+    let img = new Image();
+    img.onload = function() {
+      let canvas = document.createElement("canvas");
+      let maxW = 900, scale = Math.min(1, maxW / img.width);
+      canvas.width = img.width * scale; canvas.height = img.height * scale;
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(async function(blob) {
+        try {
+          let fd = new FormData();
+          fd.append("apikey", db.ocrKey || "K8559113771752988957");
+          fd.append("language", lang); fd.append("OCREngine", "2"); fd.append("scale", "true");
+          fd.append("file", blob, "scan.jpg");
+          let res = await fetch("https://api." + "ocr.space/parse/image", {method:"POST", body:fd});
+          let data = await res.json();
+          let txt = (data.ParsedResults && data.ParsedResults[0] && data.ParsedResults[0].ParsedText) || "";
+          if (!txt) return notify("لم يتم قراءة نص واضح، حاول تقريب الكاميرا", true);
+          cb(txt);
+        } catch (e) { notify("تأكد من اتصال الإنترنت لقراءة البطاقة", true); }
+      }, "image/jpeg", 0.72);
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+let activeEmp = null, filterSt = "all";
+if (db.theme === "light") document.body.classList.add("light");
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+
+function render(html) { document.getElementById("app").innerHTML = html; window.scrollTo(0,0); }
+
+function showActivation() {
+  render(`
+    <div class="card" style="text-align:center;margin-top:30px">
+      <h2>🔒 تفعيل النظام</h2>
+      <p style="color:var(--sub);margin:8px 0">كود الجهاز الخاص بك:</p>
+      <div class="row" style="justify-content:center">
+        <b style="font-size:20px;color:var(--accent)">${db.devId}</b>
+        <button style="width:auto;padding:6px 12px" onclick="navigator.clipboard.writeText('${db.devId}');notify('تم نسخ كود الجهاز')">نسخ</button>
+      </div>
+      <input id="actKey" placeholder="أدخل كود التفعيل هنا">
+      <button class="green" onclick="doActivate()">تفعيل الآن</button>
+      ${checkAct() ? `<button class="gray" onclick="showLogin()">متابعة النسخة التجريبية</button>` : ""}
+    </div>`);
+}
+function doActivate() {
+  if (verifyCode(document.getElementById("actKey").value)) {
+    db.activated = true; saveDB(); notify("✅ تم تفعيل النسخة الكاملة بنجاح!"); showLogin();
+  } else notify("❌ كود التفعيل غير صحيح", true);
+}
+
+function showLogin() {
+  if (!checkAct()) return showActivation();
+  let opts = db.staff.map(s => `<option value="${s.id}">${s.name}</option>`).join("");
+  render(`
+    <div class="card" style="text-align:center;margin-top:30px">
+      <h2>🏨 ${db.hotelName}</h2>
+      <p style="color:var(--sub);margin-bottom:14px">تسجيل دخول الموظفين</p>
+      <select id="empSel">${opts}</select>
+      <input id="pinIn" type="password" inputmode="numeric" placeholder="الرمز السري (PIN)">
+      <button onclick="doLogin()">دخول</button>
+    </div>`);
+}
+function doLogin() {
+  let id = parseInt(document.getElementById("empSel").value);
+  let pin = document.getElementById("pinIn").value.trim();
+  let emp = db.staff.find(s => s.id === id && s.pin === pin);
+  if (!emp) return notify("الرمز السري غير صحيح", true);
+  activeEmp = emp.name; showHome();
+}
+
+function showHome() {
+  if (!checkAct()) return showActivation();
+  let list = db.rooms.filter(r => filterSt === "all" || r.status === filterSt);
+  let cards = list.map(r => {
+    let locked = !db.activated && r.no > 3;
+    let srvSum = (r.charges||[]).reduce((a,b)=>a+Number(b.price),0);
+    let rem = r.status === "occupied" ? Math.max(0, (Number(r.rate)+srvSum) - Number(r.paid)) : 0;
+    let cls = locked ? "locked" : (r.status === "cleaning" ? "cleaning" : (r.status === "occupied" ? (r.type==="permanent"?"permanent":"occupied") : "vacant"));
+    let sub = locked ? "مغلق (تجريبي)" : (rem > 0 ? `متبقي: ${rem} ${db.currency}` : (r.guest || (r.status==="vacant"?"متاحة":"صيانة")));
+    return `<div class="room-box ${cls} ${rem>0&&!locked?'rem-border':''}" onclick="openRoom(${r.no})">
+      <b>${r.label}</b><div style="font-size:10px;opacity:0.9">${r.floor}</div>
+      <div class="badge">${sub}</div>
+    </div>`;
+  }).join("");
+
+  render(`
+    <div class="row">
+      <h3 style="margin:0;flex:1">👋 ${activeEmp}</h3>
+      <button style="width:auto;padding:6px 10px" onclick="db.theme=db.theme==='dark'?'light':'dark';document.body.classList.toggle('light');saveDB()">🌓</button>
+      <button class="red" style="width:auto;padding:6px 10px" onclick="showLogin()">خروج</button>
+    </div>
+    ${!db.activated ? `<div class="card" style="background:#78350F;border-color:#F59E0B;cursor:pointer" onclick="showActivation()">⏳ نسخة تجريبية (3 غرف فقط) - اضغط للتفعيل الكامل</div>` : ""}
+    <div class="row">
+      <button onclick="showCashier()">💰 الكاشير والتقارير</button>
+      <button class="purple" onclick="showGovLogs()">🏛️ سجل الأمن</button>
+    </div>
+    <div class="row">
+      <button class="gray" onclick="showSettings()">⚙️ الإعدادات</button>
+      <button class="green" onclick="sendFullWaReport(0)">📊 تقرير واتساب شامل</button>
+    </div>
+    <div class="row">
+      <button style="padding:6px;font-size:12px" onclick="filterSt='all';showHome()">الكل (${db.rooms.length})</button>
+      <button class="green" style="padding:6px;font-size:12px" onclick="filterSt='vacant';showHome()">فارغة</button>
+      <button class="red" style="padding:6px;font-size:12px" onclick="filterSt='occupied';showHome()">مشغولة</button>
+      <button class="orange" style="padding:6px;font-size:12px" onclick="filterSt='cleaning';showHome()">صيانة</button>
+    </div>
+    <div class="grid">${cards}</div>`);
+}
+function openRoom(no) {
+  if (!db.activated && no > 3) { notify("النسخة التجريبية تدعم 3 غرف فقط", true); return showActivation(); }
+  let r = db.rooms.find(x => x.no === no);
+  let srvSum = (r.charges||[]).reduce((a,b)=>a+Number(b.price),0);
+  let rem = Math.max(0, (Number(r.rate)+srvSum) - Number(r.paid));
+  let srvHtml = (r.charges||[]).map((c,i)=>`<div class="row" style="font-size:13px"><span class="col">• ${c.name}: ${c.price} ${db.currency}</span><button class="red" style="width:auto;padding:4px 8px;margin:0" onclick="delCharge(${no},${i})">حذف</button></div>`).join("");
+
+  render(`
+    <div class="row"><button class="gray" style="width:auto;padding:6px 12px" onclick="showHome()">➡️ رجوع</button><h3 style="margin:0">${r.label}</h3></div>
+    <div class="card" style="border-color:${rem>0?'#F59E0B':'#22C55E'}">
+      <b style="font-size:16px;color:${rem>0?'#F59E0B':'#22C55E'}">المتبقي على الغرفة: ${rem} ${db.currency}</b>
+      <div style="font-size:12px;color:var(--sub)">الإقامة: ${r.rate} + الخدمات: ${srvSum} = الإجمالي: ${Number(r.rate)+srvSum} ${db.currency}</div>
+    </div>
+    <div class="row">
+      <button onclick="document.getElementById('fFront').click()">📷 وجه بطاقة</button>
+      <button onclick="document.getElementById('fBack').click()">🪪 ظهر بطاقة</button>
+      <button onclick="document.getElementById('fPass').click()">🌍 جواز سفر</button>
+    </div>
+    <input type="file" id="fFront" accept="image/*" capture="environment" class="hidden" onchange="scanDoc(this.files[0],'front',${no})">
+    <input type="file" id="fBack" accept="image/*" capture="environment" class="hidden" onchange="scanDoc(this.files[0],'back',${no})">
+    <input type="file" id="fPass" accept="image/*" capture="environment" class="hidden" onchange="scanDoc(this.files[0],'pass',${no})">
+    <div class="card">
+      <div class="row"><input id="rLbl" class="col" value="${r.label}" placeholder="اسم الوحدة"><input id="rFlr" class="col" value="${r.floor}" placeholder="الدور"></div>
+      <select id="rSt"><option value="vacant" ${r.status==='vacant'?'selected':''}>فارغة</option><option value="occupied" ${r.status==='occupied'?'selected':''}>مشغولة</option><option value="cleaning" ${r.status==='cleaning'?'selected':''}>صيانة / تنظيف</option></select>
+      <input id="rGuest" value="${r.guest}" placeholder="اسم النزيل بالكامل">
+      <input id="rNid" value="${r.nid}" placeholder="الرقم القومي / رقم الجواز">
+      <input id="rPhone" type="tel" value="${r.phone}" placeholder="رقم الهاتف">
+      <input id="rAddr" value="${r.addr}" placeholder="العنوان">
+      <div class="row"><input id="rJob" class="col" value="${r.job}" placeholder="المهنة"><input id="rRel" class="col" value="${r.rel}" placeholder="الجنسية / الديانة"></div>
+    </div>
+    <div class="card">
+      <h3>🛎️ الخدمات الإضافية</h3>
+      <div class="row"><input id="sName" class="col" placeholder="مشروب / خدمة"><input id="sPrice" type="number" style="width:95px" placeholder="السعر"></div>
+      <button onclick="addCharge(${no})">+ إضافة خدمة</button>
+      ${srvHtml}
+    </div>
+    <div class="card">
+      <h3>💰 الحسابات والدفع</h3>
+      <div class="row"><div class="col"><small>سعر الإقامة</small><input id="rRate" type="number" value="${r.rate}"></div><div class="col"><small>المدفوع</small><input id="rPaid" type="number" value="${r.paid}"></div></div>
+      <input id="rNotes" value="${r.notes}" placeholder="ملاحظات">
+    </div>
+    <button class="purple" onclick="openGov(${no})">🌐 الرفع على الموقع الحكومي (نسخ وفتح)</button>
+    <div class="row">
+      <button class="green" onclick="sendRoomWa(${no})">📲 فاتورة الزبون واتساب</button>
+      <button onclick="printRoomPDF(${no})">📄 طباعة / حفظ PDF</button>
+    </div>
+    <button class="green" onclick="saveRoom(${no})">💾 حفظ البيانات</button>
+    <button class="red" onclick="checkoutRoom(${no})">🚪 مغادرة النزيل وتصفير الحساب</button>`);
+}
+
+function draftSave(no) {
+  let r = db.rooms.find(x => x.no === no);
+  r.label = document.getElementById("rLbl").value.trim() || r.label;
+  r.floor = document.getElementById("rFlr").value.trim() || r.floor;
+  r.guest = document.getElementById("rGuest").value.trim();
+  r.nid = document.getElementById("rNid").value.trim();
+  r.phone = document.getElementById("rPhone").value.trim();
+  r.addr = document.getElementById("rAddr").value.trim();
+  r.job = document.getElementById("rJob").value.trim();
+  r.rel = document.getElementById("rRel").value.trim();
+  r.rate = Number(document.getElementById("rRate").value || 0);
+  r.paid = Number(document.getElementById("rPaid").value || 0);
+  r.notes = document.getElementById("rNotes").value.trim();
+  let st = document.getElementById("rSt").value;
+  r.status = (r.guest && st === "vacant") ? "occupied" : st;
+  if (r.status === "occupied" && !r.checkin) r.checkin = new Date().toLocaleString("ar-EG");
+  saveDB(); return r;
+}
+
+function scanDoc(file, mode, no) {
+  draftSave(no);
+  compressAndOCR(file, mode === "pass" ? "eng" : "ara", (txt) => {
+    let r = db.rooms.find(x => x.no === no);
+    if (mode === "front") {
+      let clean = txt.replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/\s+/g, "");
+      let m = clean.match(/\d{14}/);
+      if (m) r.nid = m[0];
+      let lines = txt.split("\n").map(l=>l.trim()).filter(l=>l.length>3 && /[\u0600-\u06FF]/.test(l) && !/جمهورية|مصر|بطاقة|تحقيق|الرقم|القومي/.test(l));
+      if (lines.length >= 2) r.guest = lines[0] + " " + lines[1];
+      if (lines.length >= 3) r.addr = lines.slice(2,4).join(" - ");
+    } else if (mode === "back") {
+      let rel = ["مسلم","مسلمة","مسيحي","مسيحية"].find(w => txt.includes(w));
+      if (rel) r.rel = rel;
+      let lines = txt.split("\n").map(l=>l.trim()).filter(l=>l.length>3 && /[\u0600-\u06FF]/.test(l) && !/بطاقة|سارية|النوع|الديانة|الحالة|أعزب|متزوج|مسلم|مسيحي/.test(l));
+      if (lines[0]) r.job = lines[0];
+    } else {
+      let lines = txt.toUpperCase().split("\n").map(l=>l.replace(/\s+/g,"")).filter(l=>l.includes("<") && l.length>=24);
+      lines.forEach(l => {
+        if (l.startsWith("P<")) { let p = l.slice(5).split("<<"); r.guest = ((p[1]||"")+" "+(p[0]||"")).replace(/</g," ").trim(); r.rel = l.slice(2,5).replace(/</g,""); }
+        else if (l.length >= 28) r.nid = l.slice(0,9).replace(/</g,"");
+      });
+    }
+    if (r.status === "vacant") r.status = "occupied";
+    saveDB(); notify("✅ تم استخراج البيانات وحفظها!"); openRoom(no);
+  });
+}
+
+function addCharge(no) {
+  let r = draftSave(no);
+  let n = document.getElementById("sName").value.trim(), pr = Number(document.getElementById("sPrice").value || 0);
+  if (!n || pr <= 0) return notify("أدخل اسم الخدمة والسعر", true);
+  r.charges.push({name:n, price:pr}); saveDB(); notify("تمت إضافة الخدمة"); openRoom(no);
+}
+function delCharge(no, idx) { let r = draftSave(no); r.charges.splice(idx, 1); saveDB(); openRoom(no); }
+
+function saveRoom(no) {
+  let r = draftSave(no);
+  if (r.status === "vacant") return checkoutRoom(no);
+  if (r.guest) db.govLogs.unshift({room:r.label, guest:r.guest, nid:r.nid, phone:r.phone, addr:r.addr, job:r.job, checkin:r.checkin});
+  if (r.paid > 0) db.txs.unshift({emp:activeEmp, kind:"income", amt:r.paid, note:`${r.label} - ${r.guest}`, date:new Date().toISOString().slice(0,10)});
+  saveDB(); notify("✅ تم حفظ بيانات الغرفة والكاشير!"); showHome();
+}
+function checkoutRoom(no) {
+  let r = db.rooms.find(x => x.no === no);
+  Object.assign(r, {status:"vacant", guest:"", nid:"", phone:"", addr:"", job:"", rel:"", checkin:"", rate:0, paid:0, notes:"", charges:[]});
+  saveDB(); notify("🚪 تمت مغادرة النزيل وتصفير الحساب!"); showHome();
+}
+
+function openGov(no) {
+  let r = draftSave(no), p = parseNID(r.nid);
+  let rec = `الوحدة: ${r.label} | الاسم: ${r.guest} | الهوية: ${r.nid} | الميلاد: ${p.birth||'-'} | النوع: ${p.gender||'-'} | المحافظة: ${p.gov||'-'} | المهنة: ${r.job||'-'} | العنوان: ${r.addr||'-'} | الهاتف: ${r.phone||'-'} | الدخول: ${r.checkin}`;
+  navigator.clipboard.writeText(rec);
+  window.open(db.govUrl.startsWith("http") ? db.govUrl : "https://" + db.govUrl, "_blank");
+  notify("تم نسخ السجل وفتح الموقع الحكومي!");
+}
+
+function sendRoomWa(no) {
+  let r = draftSave(no), srvSum = (r.charges||[]).reduce((a,b)=>a+Number(b.price),0), tot = Number(r.rate)+srvSum, rem = Math.max(0, tot - Number(r.paid));
+  let srvs = (r.charges||[]).map(c=>`  - ${c.name}: ${c.price} ${db.currency}`).join("\n") || "  - لا يوجد";
+  let msg = `🏨 *${db.hotelName} - فاتورة تفصيلية*\n• الوحدة: *${r.label}*\n• النزيل: *${r.guest||'-'}*\n• الهاتف: *${r.phone||'-'}*\n• الهوية: *${r.nid||'-'}*\n• العنوان: *${r.addr||'-'}*\n• المهنة: *${r.job||'-'}*\n━━━━━━━━━━\n• الإقامة: *${r.rate} ${db.currency}*\n• الخدمات:\n${srvs}\n• الإجمالي: *${tot} ${db.currency}*\n• المدفوع: *${r.paid} ${db.currency}*\n⚠️ *المتبقي:* *${rem} ${db.currency}*`;
+  navigator.clipboard.writeText(msg);
+  let ph = (r.phone||"").replace(/\D/g,""); if (ph.startsWith("01") && ph.length===11) ph = "2"+ph;
+  window.open(`https://wa.me{ph}?text=${encodeURIComponent(msg)}`, "_blank");
+}
+
+function printRoomPDF(no) {
+  let r = draftSave(no), srvSum = (r.charges||[]).reduce((a,b)=>a+Number(b.price),0), tot = Number(r.rate)+srvSum, rem = Math.max(0, tot - Number(r.paid));
+  document.getElementById("printArea").innerHTML = `<div style="padding:20px;border:2px solid #000"><h2>${db.hotelName} - فاتورة نزيل</h2><hr><p><b>الوحدة:</b> ${r.label} | <b>الدخول:</b> ${r.checkin}</p><p><b>النزيل:</b> ${r.guest} | <b>الهوية:</b> ${r.nid}</p><p><b>الهاتف:</b> ${r.phone} | <b>العنوان:</b> ${r.addr} | <b>المهنة:</b> ${r.job}</p><hr><p><b>قيمة الإقامة:</b> ${r.rate} ${db.currency}</p><p><b>الخدمات الإضافية:</b> ${srvSum} ${db.currency}</p><h3>الإجمالي: ${tot} ${db.currency} | المدفوع: ${r.paid} ${db.currency} | المتبقي: ${rem} ${db.currency}</h3></div>`;
+  window.print();
+}
+
+function showCashier() {
+  let inc = db.txs.filter(t=>t.kind==="income").reduce((a,b)=>a+Number(b.amt),0);
+  let exp = db.txs.filter(t=>t.kind==="expense").reduce((a,b)=>a+Number(b.amt),0);
+  let list = db.txs.slice(0,25).map(t=>`<div class="card" style="padding:8px"><b>${t.kind==='income'?'➕ وارد':'➖ مصروف'}: ${t.amt} ${db.currency}</b><br><small style="color:var(--sub)">${t.note} (${t.date})</small></div>`).join("");
+  render(`
+    <div class="row"><button class="gray" style="width:auto;padding:6px 12px" onclick="showHome()">➡️ رجوع</button><h3 style="margin:0">💰 الكاشير والتقارير</h3></div>
+    <div class="card"><b>الوارد: ${inc} | المصروف: ${exp} | الصافي: ${inc-exp} ${db.currency}</b></div>
+    <div class="row">
+      <button class="green" onclick="sendFullWaReport(1)">تقرير اليوم واتساب</button>
+      <button class="purple" onclick="sendFullWaReport(7)">التقرير الأسبوعي واتساب</button>
+    </div>
+    <button onclick="printFullPDF()">🖨️ طباعة / حفظ التقرير الشامل PDF</button>
+    <div class="card">
+      <h3>تسجيل حركة مالية</h3>
+      <select id="txK"><option value="income">وارد إضافي</option><option value="expense">مصروفات</option></select>
+      <input id="txA" type="number" placeholder="المبلغ">
+      <input id="txN" placeholder="البيان / السبب">
+      <button class="green" onclick="addTx()">تسجيل الحركة</button>
+    </div>${list}`);
+}
+function addTx() {
+  let amt = Number(document.getElementById("txA").value||0), note = document.getElementById("txN").value.trim();
+  if (amt <= 0) return notify("أدخل مبلغاً صحيحاً", true);
+  db.txs.unshift({emp:activeEmp, kind:document.getElementById("txK").value, amt:amt, note:note||"-", date:new Date().toISOString().slice(0,10)});
+  saveDB(); notify("تم تسجيل الحركة"); showCashier();
+}
+
+function sendFullWaReport(days) {
+  let occ = db.rooms.filter(r => r.status === "occupied");
+  let totR=0, totS=0, totP=0, totRem=0;
+  let lines = occ.map(r => {
+    let s = (r.charges||[]).reduce((a,b)=>a+Number(b.price),0), t = Number(r.rate)+s, rm = Math.max(0, t-Number(r.paid));
+    totR+=Number(r.rate); totS+=s; totP+=Number(r.paid); totRem+=rm;
+    return `🏠 *${r.label}* - ${r.guest||'-'}\n   📞 ${r.phone||'-'} | 🆔 ${r.nid||'-'}\n   📍 ${r.addr||'-'} | 💼 ${r.job||'-'}\n   💵 إقامة:${r.rate} + خدمات:${s} | مدفوع:${r.paid} | ⚠️ *متبقي:${rm}*`;
+  }).join("\n\n");
+  let title = days===1 ? "تقرير اليوم" : (days===7 ? "التقرير الأسبوعي" : "التقرير الشامل");
+  let msg = `📊 *${db.hotelName} - ${title}*\n━━━━━━━━━━\n🏨 *الغرف المشغولة (${occ.length}):*\n${lines||"لا توجد غرف مشغولة"}\n━━━━━━━━━━\n💰 *الإجماليات:*\n• إجمالي الإقامة: *${totR} ${db.currency}*\n• إجمالي الخدمات: *${totS} ${db.currency}*\n• إجمالي المدفوع: *${totP} ${db.currency}*\n⚠️ *إجمالي المتبقي:* *${totRem} ${db.currency}*`;
+  navigator.clipboard.writeText(msg);
+  let ph = (db.mgrWa||"").replace(/\D/g,""); if (ph.startsWith("01") && ph.length===11) ph = "2"+ph;
+  window.open(`https://wa.me{ph}?text=${encodeURIComponent(msg)}`, "_blank");
+}
+
+function printFullPDF() {
+  let occ = db.rooms.filter(r => r.status === "occupied");
+  let rows = occ.map(r => {
+    let s = (r.charges||[]).reduce((a,b)=>a+Number(b.price),0), t = Number(r.rate)+s, rm = Math.max(0, t-Number(r.paid));
+    return `<tr><td>${r.label}</td><td>${r.guest}</td><td>${r.phone}</td><td>${r.nid}</td><td>${t}</td><td>${r.paid}</td><td>${rm}</td></tr>`;
+  }).join("");
+  document.getElementById("printArea").innerHTML = `<div style="padding:15px"><h2>${db.hotelName} - التقرير الشامل</h2><table border="1" width="100%" style="border-collapse:collapse;text-align:center"><tr><th>الغرفة</th><th>النزيل</th><th>الهاتف</th><th>الهوية</th><th>الإجمالي</th><th>المدفوع</th><th>المتبقي</th></tr>${rows}</table></div>`;
+  window.print();
+}
+
+function showGovLogs() {
+  let logs = db.govLogs.slice(0,30).map(l=>`<div class="card"><b>${l.room} - ${l.guest}</b><br><small>🆔 ${l.nid} | 📞 ${l.phone} | 📍 ${l.addr} | 💼 ${l.job}</small></div>`).join("");
+  render(`<div class="row"><button class="gray" style="width:auto;padding:6px 12px" onclick="showHome()">➡️ رجوع</button><h3 style="margin:0">🏛️ سجل الأمن</h3></div>${logs||"<p>لا توجد سجلات</p>"}`);
+}
+
+function showSettings() {
+  render(`
+    <div class="row"><button class="gray" style="width:auto;padding:6px 12px" onclick="showHome()">➡️ رجوع</button><h3 style="margin:0">⚙️ الإعدادات والنسخ الاحتياطي</h3></div>
+    <div class="card">
+      <button class="green" onclick="backupData()">☁️ تحميل نسخة احتياطية وفتح Drive</button>
+      <button class="orange" onclick="document.getElementById('restFile').click()">📥 استعادة نسخة احتياطية</button>
+      <input type="file" id="restFile" accept=".json" class="hidden" onchange="restoreData(this.files[0])">
+    </div>
+    <div class="card">
+      <small>اسم الفندق</small><input id="sHotel" value="${db.hotelName}">
+      <small>العملة</small><input id="sCurr" value="${db.currency}">
+      <small>واتساب المدير (للتقارير)</small><input id="sMgr" value="${db.mgrWa}">
+      <small>رابط الموقع الحكومي</small><input id="sGov" value="${db.govUrl}">
+      <small>عدد الغرف الإجمالي</small><input id="sCnt" type="number" value="${db.rooms.length}">
+      <button class="green" onclick="saveSettings()">💾 حفظ الإعدادات</button>
+    </div>`);
+}
+
+function saveSettings() {
+  db.hotelName = document.getElementById("sHotel").value.trim() || db.hotelName;
+  db.currency = document.getElementById("sCurr").value.trim() || db.currency;
+  db.mgrWa = document.getElementById("sMgr").value.trim();
+  db.govUrl = document.getElementById("sGov").value.trim();
+  let cnt = parseInt(document.getElementById("sCnt").value || db.rooms.length);
+  if (cnt > db.rooms.length) {
+    for (let i = db.rooms.length + 1; i <= cnt; i++) {
+      db.rooms.push({no:i, label:"غرفة "+i, floor:"دور إضافي", type:"daily", status:"vacant", guest:"", nid:"", phone:"", addr:"", job:"", rel:"", checkin:"", rate:0, paid:0, notes:"", charges:[]});
+    }
+  } else if (cnt < db.rooms.length && cnt >= 3) {
+    db.rooms = db.rooms.slice(0, cnt);
+  }
+  saveDB(); notify("✅ تم حفظ الإعدادات!"); showHome();
+}
+
+function backupData() {
+  let blob = new Blob([JSON.stringify(db)], {type:"application/json"});
+  let a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `hotel_backup_${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+  window.open("https://drive." + "google.com", "_blank");
+  notify("تم تنزيل ملف النسخة الاحتياطية وفتح Google Drive!");
+}
+
+function restoreData(file) {
+  if (!file) return;
+  let r = new FileReader();
+  r.onload = e => {
+    try { db = JSON.parse(e.target.result); saveDB(); notify("✅ تم استعادة البيانات!"); showHome(); }
+    catch(err) { notify("ملف غير صالح", true); }
+  };
+  r.readAsText(file);
+}
+
+showLogin();
+</script>
+</body>
+</html>
