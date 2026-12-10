@@ -358,7 +358,7 @@ function sendRoomWa(no) {
   let msg = `🏨 *${db.hotelName} - فاتورة تفصيلية*\n• الوحدة: *${r.label}*\n• النزيل: *${r.guest||'-'}*\n• الهاتف: *${r.phone||'-'}*\n• الهوية: *${r.nid||'-'}*\n• العنوان: *${r.addr||'-'}*\n• المهنة: *${r.job||'-'}*\n━━━━━━━━━━\n• الإقامة: *${r.rate} ${db.currency}*\n• الخدمات:\n${srvs}\n• الإجمالي: *${tot} ${db.currency}*\n• المدفوع: *${r.paid} ${db.currency}*\n⚠️ *المتبقي:* *${rem} ${db.currency}*`;
   navigator.clipboard.writeText(msg);
   let ph = (r.phone||"").replace(/\D/g,""); if (ph.startsWith("01") && ph.length===11) ph = "2"+ph;
-  window.open(`https://wa.me/{ph}?text=${encodeURIComponent(msg)}`, "_blank");
+  window.open(`https://wa.me/${ph}?text=${encodeURIComponent(msg)}`, "_blank");
 }
 
 function printRoomPDF(no) {
@@ -406,7 +406,7 @@ function sendFullWaReport(days) {
   let msg = `📊 *${db.hotelName} - ${title}*\n━━━━━━━━━━\n🏨 *الغرف المشغولة (${occ.length}):*\n${lines||"لا توجد غرف مشغولة"}\n━━━━━━━━━━\n💰 *الإجماليات:*\n• إجمالي الإقامة: *${totR} ${db.currency}*\n• إجمالي الخدمات: *${totS} ${db.currency}*\n• إجمالي المدفوع: *${totP} ${db.currency}*\n⚠️ *إجمالي المتبقي:* *${totRem} ${db.currency}*`;
   navigator.clipboard.writeText(msg);
   let ph = (db.mgrWa||"").replace(/\D/g,""); if (ph.startsWith("01") && ph.length===11) ph = "2"+ph;
-  window.open(`https://wa.me/{ph}?text=${encodeURIComponent(msg)}`, "_blank");
+  window.open(`https://wa.me/${ph}?text=${encodeURIComponent(msg)}`, "_blank");
 }
 
 function printFullPDF() {
