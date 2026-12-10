@@ -386,7 +386,7 @@ function showGovLogs() {
 
 function showSettings() {
   render(`
-    <div class="row"><button class="gray" style="width:auto;padding:6px 12px" onclick="showHome()">➡️ رجوع</button><h3 style="margin:0">⚙️ الإعدادات والنسخ الاحتياطي</h3></div>
+    <div class="row"><button class="gray" style="width:auto;padding:6px 12px" onclick="showHome()">➡️ رجوع</button><h3 style="margin:0">⚙️ الإعدادات</h3></div>
     <div class="card">
       <button class="green" onclick="backupData()">☁️ تحميل نسخة احتياطية وفتح Drive</button>
       <button class="orange" onclick="document.getElementById('restFile').click()">📥 استعادة نسخة احتياطية</button>
@@ -398,6 +398,9 @@ function showSettings() {
       <small>واتساب المدير (للتقارير)</small><input id="sMgr" value="${db.mgrWa}">
       <small>رابط الموقع الحكومي</small><input id="sGov" value="${db.govUrl}">
       <small>عدد الغرف الإجمالي</small><input id="sCnt" type="number" value="${db.rooms.length}">
+      <hr style="margin:10px 0;border-color:var(--border)">
+      <div class="row"><input id="st1N" class="col" value="${db.staff[0].name}" placeholder="اسم المدير"><input id="st1P" type="password" inputmode="numeric" style="width:110px" placeholder="PIN جديد"></div>
+      <div class="row"><input id="st2N" class="col" value="${db.staff[1].name}" placeholder="اسم الاستقبال"><input id="st2P" type="password" inputmode="numeric" style="width:110px" placeholder="PIN جديد"></div>
       <button class="green" onclick="saveSettings()">💾 حفظ الإعدادات</button>
     </div>`);
 }
@@ -407,6 +410,10 @@ function saveSettings() {
   db.currency = document.getElementById("sCurr").value.trim() || db.currency;
   db.mgrWa = document.getElementById("sMgr").value.trim();
   db.govUrl = document.getElementById("sGov").value.trim();
+  let n1 = document.getElementById("st1N").value.trim(), p1 = document.getElementById("st1P").value.trim();
+  let n2 = document.getElementById("st2N").value.trim(), p2 = document.getElementById("st2P").value.trim();
+  if (n1) db.staff[0].name = n1; if (p1) db.staff[0].pin = p1;
+  if (n2) db.staff[1].name = n2; if (p2) db.staff[1].pin = p2;
   let cnt = parseInt(document.getElementById("sCnt").value || db.rooms.length);
   if (cnt > db.rooms.length) {
     for (let i = db.rooms.length + 1; i <= cnt; i++) {
@@ -415,8 +422,9 @@ function saveSettings() {
   } else if (cnt < db.rooms.length && cnt >= 3) {
     db.rooms = db.rooms.slice(0, cnt);
   }
-  saveDB(); notify("✅ تم حفظ الإعدادات!"); showHome();
+  saveDB(); notify("✅ تم حفظ الإعدادات والأرقام السرية!"); showHome();
 }
+
 
 function backupData() {
   let blob = new Blob([JSON.stringify(db)], {type:"application/json"});
