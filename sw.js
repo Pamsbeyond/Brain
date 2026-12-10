@@ -1,4 +1,4 @@
-const CACHE_NAME = "hotel-manager-v4";
+const CACHE_NAME = "hotel-manager-v5";
 const ASSETS = ["./", "./index.html", "./manifest.json"];
 
 self.addEventListener("install", (e) => {
