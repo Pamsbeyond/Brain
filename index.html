@@ -260,7 +260,7 @@ function compressAndOCR(file, lang, cb) {
   };
   reader.readAsDataURL(file);
 }
-let activeEmp = null, filterSt = "all";
+let activeEmp = sessionStorage.getItem("active_emp") || null, filterSt = "all";
 if (db.theme === "light") document.body.classList.add("light");
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
 
@@ -303,7 +303,7 @@ function doLogin() {
   let pin = document.getElementById("pinIn").value.trim();
   let emp = db.staff.find(s => s.id === id && s.pin === pin);
   if (!emp) return notify("الرمز السري غير صحيح", true);
-  activeEmp = emp.name; showHome();
+  activeEmp = emp.name; sessionStorage.setItem("active_emp", activeEmp); showHome();
 }
 
 function showHome() {
@@ -325,7 +325,7 @@ function showHome() {
     <div class="row">
       <h3 style="margin:0;flex:1">👋 ${activeEmp}</h3>
       <button style="width:auto;padding:6px 10px" onclick="db.theme=db.theme==='dark'?'light':'dark';document.body.classList.toggle('light');saveDB()">🌓</button>
-      <button class="red" style="width:auto;padding:6px 10px" onclick="showLogin()">خروج</button>
+      <button class="red" style="width:auto;padding:6px 10px" onclick="activeEmp=null;sessionStorage.removeItem('active_emp');showLogin()">خروج</button>
     </div>
     ${!db.activated ? `<div class="card" style="background:#78350F;border-color:#F59E0B;cursor:pointer" onclick="showActivation()">⏳ نسخة تجريبية (3 غرف فقط) - اضغط للتفعيل الكامل</div>` : ""}
     <div class="row">
