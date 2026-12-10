@@ -61,11 +61,30 @@ function notify(msg, isErr=false) {
 function checkAct() {
   if (db.activated) return true;
   return (Date.now() - db.demoStart) < (48 * 3600 * 1000);
-}
+} 
+
+let _tries = 0, _lockUntil = 0;
 function verifyCode(code) {
-  let expected = "PRO-" + db.devId.replace("HM-", "").split("").reverse().join("");
-  return (code || "").trim().toUpperCase() === expected || (code || "").trim() === "ADMIN2026";
+  if (Date.now() < _lockUntil) { notify("⛔ تم القفل مؤقتاً لكثرة المحاولات", true); return false; }
+  let k = [72,77,45,57,56,50,49,35,64,88,90,36,55,52,49,33].map(x => String.fromCharCode(x ^ 7)).join("");
+  let s = (db.devId || "").trim().toUpperCase() + k;
+  let a = 0x9e3779b9, b = 0x85ebca6b, c = 0xc2b2ae35;
+  for (let r = 0; r < 500; r++) {
+    for (let i = 0; i < s.length; i++) {
+      let ch = s.charCodeAt(i) + r;
+      a = Math.imul(a ^ ch, 0x27d4eb2f);
+      b = Math.imul(b ^ (a >>> 13), 0x165667b1);
+      c = (c + a + b) ^ (ch * 31);
+    }
+  }
+  let x1 = ((a ^ c) >>> 0).toString(36).toUpperCase().padStart(6, "Q").slice(0, 6);
+  let x2 = ((b ^ a) >>> 0).toString(36).toUpperCase().padStart(6, "M").slice(0, 6);
+  let x3 = ((c ^ b) >>> 0).toString(36).toUpperCase().padStart(4, "K").slice(0, 4);
+  let ok = (code || "").trim().toUpperCase() === `VIP-${x1}-${x2}-${x3}`;
+  if (!ok) { _tries++; if (_tries >= 3) { _lockUntil = Date.now() + 300000; _tries = 0; } }
+  return ok;
 }
+
 function parseNID(nid) {
   nid = (nid || "").replace(/\D/g, "");
   if (nid.length !== 14) return {};
