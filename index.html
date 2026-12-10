@@ -53,6 +53,27 @@ if (!db) {
   saveDB();
 }
 function saveDB() { localStorage.setItem(DB_KEY, JSON.stringify(db)); }
+const urlParams = new URLSearchParams(window.location.search);
+if (urlParams.get('hotel')) {
+  db.hotelName = decodeURIComponent(urlParams.get('hotel'));
+}
+if (urlParams.get('bg')) {
+  db.customBg = decodeURIComponent(urlParams.get('bg'));
+}
+saveDB();
+
+document.title = db.hotelName;
+if (db.customBg) {
+  if (db.customBg.match(/\.(jpeg|jpg|gif|png|webp)$/i)) {
+    document.body.style.backgroundImage = `linear-gradient(rgba(9,13,22,0.75), rgba(9,13,22,0.75)), url('${db.customBg}')`;
+    document.body.style.backgroundSize = "cover";
+    document.body.style.backgroundPosition = "center";
+    document.body.style.backgroundAttachment = "fixed";
+  } else {
+    document.body.style.background = db.customBg;
+  }
+}
+
 function notify(msg, isErr=false) {
   let t = document.getElementById("toast");
   t.innerText = msg; t.style.background = isErr ? "#DC2626" : "#16A34A";
