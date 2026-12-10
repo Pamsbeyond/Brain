@@ -30,7 +30,7 @@ body{
   background:radial-gradient(circle at top right, #0F172A, #060913 70%);
   color:var(--text);
   padding:14px;
-  max-width:600px;
+  max-width:1100px;
   margin:auto;
   padding-bottom:70px;
   min-height:100vh;
@@ -86,7 +86,7 @@ button.orange{background:linear-gradient(135deg, #B45309, #F59E0B);box-shadow:0 
 button.gray{background:linear-gradient(135deg, #334155, #64748B);box-shadow:0 4px 15px rgba(100, 116, 139, 0.25)}
 
 /* تصميم الغرف كفقاعات دائرية مضيئة */
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill, minmax(110px, 1fr));gap:14px;margin-top:8px}
 .room-box{
   aspect-ratio:1/1;
   border-radius:50%;
@@ -546,10 +546,15 @@ function showSettings() {
   render(`
     <div class="row"><button class="gray" style="width:auto;padding:6px 12px" onclick="showHome()">➡️ رجوع</button><h3 style="margin:0">⚙️ الإعدادات</h3></div>
     <div class="card">
+      <div style="background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.35);padding:10px;border-radius:14px;margin-bottom:10px;font-size:12px;line-height:1.6;color:#E2E8F0">
+        ℹ️ <b>ملاحظة هامة حول تعدد الأجهزة:</b><br>
+        لضمان خصوصيتك 100% والعمل بدون إنترنت، يحتفظ كل جهاز ببياناته محلياً. لنقل البيانات من <b>جهاز الاستقبال</b> إلى <b>جهاز المدير</b>، اضغط على زر التحميل بالأسفل وأرسل الملف للمدير عبر واتساب أو Google Drive ليقوم باستعادته.
+      </div>
       <button class="green" onclick="backupData()">☁️ تحميل نسخة احتياطية وفتح Drive</button>
       <button class="orange" onclick="document.getElementById('restFile').click()">📥 استعادة نسخة احتياطية</button>
       <input type="file" id="restFile" accept=".json" class="hidden" onchange="restoreData(this.files[0])">
     </div>
+
     <div class="card">
       <small>اسم الفندق</small><input id="sHotel" value="${db.hotelName}">
       <small>العملة</small><input id="sCurr" value="${db.currency}">
