@@ -87,8 +87,8 @@ def main(page: ft.Page):
 
         def palette():
             if state.get("theme") == "light":
-                return {"bg": "#F8FAFC", "card": "#FFFFFF", "border": "#E2E8F0", "text": "#0F172A", "sub": "#64748B", "accent": "#0284C7"}
-            return {"bg": "#090D16", "card": "#111827", "border": "#1F2937", "text": "#F9FAFB", "sub": "#9CA3AF", "accent": "#38BDF8"}
+                return {"bg": "#F1F5F9", "card": "#FFFFFF", "border": "#CBD5E1", "text": "#0F172A", "sub": "#64748B", "accent": "#0284C7"}
+            return {"bg": "#0B1120", "card": "#1E293B", "border": "#334155", "text": "#F8FAFC", "sub": "#94A3B8", "accent": "#38BDF8"}
 
         def render_screen(controls):
             p = palette()
@@ -199,6 +199,28 @@ def main(page: ft.Page):
 
             rows = conn.execute("SELECT room_no, room_type, status, guest_name, room_label, floor_name, rate, paid FROM rooms ORDER BY room_no").fetchall()
             filtered = [r for r in rows if state.get("filter") == "all" or r[2] == state.get("filter")]
+            tot_cnt = max(1, len(rows))
+            vac_cnt = sum(1 for r in rows if r[2] == "vacant")
+            occ_cnt = sum(1 for r in rows if r[2] == "occupied")
+            occ_pct = int((occ_cnt / tot_cnt) * 100)
+
+            kpi_strip = ft.Row([
+                ft.Container(
+                    padding=10, bgcolor=p.get("card"), border_radius=12, border=ft.border.all(1, p.get("border")), expand=True,
+                    content=ft.Column([
+                        ft.Text("نسبة الإشغال", size=11, color=p.get("sub")),
+                        ft.Text(f"{occ_pct}%", size=18, weight=ft.FontWeight.BOLD, color="#38BDF8")
+                    ], spacing=2)
+                ),
+                ft.Container(
+                    padding=10, bgcolor=p.get("card"), border_radius=12, border=ft.border.all(1, p.get("border")), expand=True,
+                    content=ft.Column([
+                        ft.Text("غرف متاحة", size=11, color=p.get("sub")),
+                        ft.Text(f"{vac_cnt} / {tot_cnt}", size=18, weight=ft.FontWeight.BOLD, color="#22C55E")
+                    ], spacing=2)
+                ),
+            ], spacing=8)
+
             grid = ft.GridView(runs_count=3, max_extent=135, child_aspect_ratio=0.95, spacing=8, run_spacing=8)
 
             def handle_room_click(num):
@@ -219,15 +241,19 @@ def main(page: ft.Page):
                 rem_badge = "LOCK" if locked else (f"{tr(lang, 'rem_badge')} {int(rem)}" if rem > 0 else (g_name or "-")[:12])
 
                 card = ft.Container(
-                    bgcolor=bg_c, border_radius=10, padding=7,
-                    border=ft.border.all(2, "#FACC15") if (rem > 0 and not locked) else None,
+                    bgcolor=p.get("card"), border_radius=14, padding=10,
+                    border=ft.border.all(1.5, "#FACC15" if (rem > 0 and not locked) else bg_c),
                     on_click=lambda e, num=r_no: handle_room_click(num),
                     content=ft.Column([
-                        ft.Text(unit_title[:13], size=14, weight=ft.FontWeight.BOLD, color="#FFFFFF", max_lines=1),
-                        ft.Text(floor_sub[:14] if floor_sub else lbl, size=10, color="#F8FAFC", max_lines=1),
-                        ft.Text(rem_badge, size=11, weight=ft.FontWeight.BOLD if rem > 0 else ft.FontWeight.NORMAL, color="#FEF08A" if rem > 0 else "#E2E8F0", max_lines=1)
-                    ], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=2)
+                        ft.Row([
+                            ft.Container(width=9, height=9, bgcolor=bg_c, border_radius=5),
+                            ft.Text(lbl, size=10, weight=ft.FontWeight.BOLD, color=bg_c)
+                        ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+                        ft.Text(unit_title[:13], size=15, weight=ft.FontWeight.BOLD, color=p.get("text"), max_lines=1),
+                        ft.Text(rem_badge, size=11, color="#FACC15" if rem > 0 else p.get("sub"), max_lines=1)
+                    ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN, spacing=4)
                 )
+
                 grid.controls.append(card)
 
             def set_f(f):
@@ -251,7 +277,17 @@ def main(page: ft.Page):
                         ft.Text(f"{rem_txt} (3 غرف فقط)", color="#FDE68A", size=11, weight=ft.FontWeight.BOLD, expand=True)
                     ])
                 )]
-
+            page.navigation_bar = ft.NavigationBar(
+                bgcolor=p.get("card"),
+                selected_index=0,
+                on_change=lambda e: [show_home, show_cashier, show_gov_logs, show_settings][e.control.selected_index](),
+                destinations=[
+                    ft.NavigationDestination(icon=ft.icons.GRID_VIEW_ROUNDED, label="الغرف"),
+                    ft.NavigationDestination(icon=ft.icons.ACCOUNT_BALANCE_WALLET_ROUNDED, label="الكاشير"),
+                    ft.NavigationDestination(icon=ft.icons.SHIELD_ROUNDED, label="السجل"),
+                    ft.NavigationDestination(icon=ft.icons.TUNE_ROUNDED, label="الإعدادات"),
+                ]
+            )
             render_screen([
                 ft.Row([
                     logo_widget(34),
@@ -261,14 +297,7 @@ def main(page: ft.Page):
                     ft.IconButton(ft.icons.LOGOUT, icon_color="#EF4444", on_click=lambda e: show_login())
                 ]),
                 *demo_banner,
-                ft.Row([
-                    ft.ElevatedButton(tr(lang, "cashier_btn"), icon=ft.icons.POINT_OF_SALE, on_click=lambda e: show_cashier(), expand=True),
-                    ft.ElevatedButton(tr(lang, "gov_btn"), icon=ft.icons.ASSIGNMENT_IND, on_click=lambda e: show_gov_logs(), expand=True)
-                ], spacing=8),
-                ft.Row([
-                    ft.ElevatedButton(tr(lang, "settings_btn"), icon=ft.icons.SETTINGS, on_click=lambda e: show_settings(), expand=True),
-                    ft.ElevatedButton(tr(lang, "export_btn"), icon=ft.icons.DOWNLOAD, on_click=lambda e: export_csv(0), expand=True)
-                ], spacing=8),
+                 kpi_strip,
                 ft.Row([
                     ft.TextButton(tr(lang, "f_all"), on_click=lambda e: set_f("all")),
                     ft.TextButton(tr(lang, "f_vacant"), on_click=lambda e: set_f("vacant")),
