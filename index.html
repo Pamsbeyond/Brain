@@ -386,6 +386,51 @@ async function syncPull() {
   if (!db.syncCode) return notify("أدخل كود الربط في الإعدادات", true); notify("جاري الجلب...");
   try { let r = await fetch(SYNC_URL); let all = await r.json().catch(()=>({})); if (!all[db.syncCode]) return notify("لا توجد بيانات", true); db.rooms = all[db.syncCode].rooms; db.txs = all[db.syncCode].txs; db.govLogs = all[db.syncCode].govLogs || db.govLogs; saveDB(); showHome(); notify("✅ تم تحديث البيانات!"); } catch(e) { notify("تأكد من الإنترنت", true); }
 }
+  const EN_MAP = {
+  "الغرف":"Rooms","الكاشير":"Cashier","السجل":"Security Logs","الإعدادات":"Settings",
+  "خروج":"Logout","الإشغال":"Occupancy","متاحة":"Vacant","مستحقات":"Pending",
+  "الكل":"All","فارغة":"Vacant","مشغولة":"Occupied","صيانة":"Cleaning",
+  "رفع تحديث (استقبال)":"Push Sync","تحديث الشاشة (مدير)":"Pull Sync",
+  "رجوع":"Back","حفظ الغرفة":"Save Room","فاتورة واتساب":"WhatsApp Invoice",
+  "طباعة PDF":"Print PDF","خروج وتصفير":"Checkout","حفظ الإعدادات":"Save Settings",
+  "وجه بطاقة":"ID Front","ظهر بطاقة":"ID Back","جواز سفر":"Passport",
+  "تسجيل دخول الموظفين":"Staff Login","دخول":"Login","تفعيل النظام":"Activate System"
+};
+
+function applyLang() {
+  document.documentElement.dir = db.lang === "en" ? "ltr" : "rtl";
+  document.documentElement.lang = db.lang === "en" ? "en" : "ar";
+  let topRow = document.querySelector("#app > .row");
+  if (topRow && !document.getElementById("langBtn")) {
+    let b = document.createElement("button");
+    b.id = "langBtn";
+    b.style.cssText = "width:auto;padding:8px 12px";
+    b.innerText = db.lang === "en" ? "عربي" : "EN";
+    b.onclick = toggleLang;
+    topRow.appendChild(b);
+  }
+  if (db.lang === "en") {
+    document.querySelectorAll("button, b, small, h2, h3").forEach(el => {
+      if (el.children.length === 0) {
+        let t = el.innerText.trim();
+        for (let k in EN_MAP) if (t.includes(k)) el.innerText = t.replace(k, EN_MAP[k]);
+      }
+    });
+  }
+}
+
+function toggleLang() {
+  db.lang = db.lang === "en" ? "ar" : "en";
+  saveDB();
+  if (activeEmp) showHome(); else showLogin();
+}
+
+const _origRender = render;
+render = function(html, tab="") {
+  _origRender(html, tab);
+  applyLang();
+};
+
 if (activeEmp) showHome(); else showLogin();
 </script>
 </body>
