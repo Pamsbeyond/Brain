@@ -1,4 +1,4 @@
-const CACHE_NAME = "hotel-manager-v11";
+const CACHE_NAME = "hotel-manager-v12";
 const ASSETS = [
   "./",
   "./index.html",
