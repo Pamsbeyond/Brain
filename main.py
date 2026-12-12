@@ -26,10 +26,11 @@ def main(page: ft.Page):
     try:
         conn = init_db()
         info = load_info()
+        saved_emp = get_setting(conn, "saved_emp", "") or None
         state = {
             "theme": get_setting(conn, "theme", "navy"),
             "lang": get_setting(conn, "lang", "ar"),
-            "active_emp": None,
+            "active_emp": saved_emp,
             "filter": "all"
         }
 
@@ -174,6 +175,7 @@ def main(page: ft.Page):
             def do_login(e):
                 if hash_pw((pin_tf.value or "").strip()) == sel.get("data")[2]:
                     state.update({"active_emp": sel.get("data")[1]})
+                    set_setting(conn, "saved_emp", sel.get("data")[1])
                     show_home()
                 else:
                     notify(tr(lang, "wrong_pin"))
@@ -460,7 +462,11 @@ def main(page: ft.Page):
             except Exception as ex:
                 notify(f"Error: {ex}")
 
-        show_login()
+        if state.get("active_emp"):
+            show_home()
+        else:
+            show_login()
+
     except Exception:
         page.clean()
         page.add(ft.Text("App Error: " + traceback.format_exc(), color="red", selectable=True))
