@@ -10,7 +10,7 @@ import flet as ft
 from db import (
     init_db, load_info, get_setting, set_setting, hash_pw,
     get_storage_dir, get_device_code, check_activation, rebuild_rooms,
-    get_logo_path, get_room_charges_total, get_db_path
+    get_logo_path, get_room_charges_total, get_db_path, push_sync, pull_sync 
 )
 from ui_rooms import open_room_screen
 from tools import generate_shift_pdf, build_whatsapp_url
@@ -275,6 +275,10 @@ def main(page: ft.Page):
                     ft.TextButton(tr(lang, "f_occupied"), on_click=lambda e: set_f("occupied")),
                     ft.TextButton(tr(lang, "f_cleaning"), on_click=lambda e: set_f("cleaning"))
                 ], alignment=ft.MainAxisAlignment.SPACE_AROUND),
+                ft.Row([
+                ft.ElevatedButton("⬆️ رفع تحديث (استقبال)", on_click=lambda e: notify(push_sync(conn)[1]), expand=True),
+                ft.ElevatedButton("⬇️ تحديث الشاشة (مدير)", on_click=lambda e: (notify(pull_sync(conn)[1]), show_home()), expand=True)
+            ], spacing=8), 
                 grid
             ])
 
@@ -311,6 +315,7 @@ def main(page: ft.Page):
             tot_tf = ft.TextField(label="Total Rooms / إجمالي الغرف", value=str(get_setting(conn, "total_rooms", info.get("total_rooms", 38))), keyboard_type=ft.KeyboardType.NUMBER)
             perm_tf = ft.TextField(label="Permanent Rooms / الغرف الدائمة", value=str(get_setting(conn, "permanent_rooms", info.get("permanent_rooms", 20))), keyboard_type=ft.KeyboardType.NUMBER)
             mgr_tf = ft.TextField(label="Manager WhatsApp / واتساب المدير", value=get_setting(conn, "manager_whatsapp", info.get("manager_whatsapp", "")), keyboard_type=ft.KeyboardType.PHONE)
+            sync_tf = ft.TextField(label="كود ربط الأجهزة (مثال: hotel123)", value=get_setting(conn, "sync_code", ""))
             g_tf = ft.TextField(label="Portal URL", value=get_setting(conn, "gov_portal_url", info.get("gov_portal_url", "")))
             w_tf = ft.TextField(label="Registry WhatsApp", value=get_setting(conn, "gov_whatsapp_number", info.get("gov_whatsapp_number", "")))
             a_tf = ft.TextField(label="OCR API Key", value=get_setting(conn, "ocr_api_key", info.get("ocr_api_key", "K8559113771752988957")))
@@ -361,6 +366,7 @@ def main(page: ft.Page):
                 set_setting(conn, "hotel_name", (h_tf.value or "").strip())
                 c_code = curr_dd.value or "EGP"
                 c_ar, c_en = CURRENCIES.get(c_code, ("ج.م", "EGP"))
+                set_setting(conn, "sync_code", (sync_tf.value or "").strip())
                 set_setting(conn, "currency_code", c_code)
                 set_setting(conn, "currency_ar", c_ar)
                 set_setting(conn, "currency_en", c_en)
@@ -397,7 +403,7 @@ def main(page: ft.Page):
                     ], spacing=6)
 
                 ),
-                h_tf, curr_dd, mgr_tf, tot_tf, perm_tf, g_tf, w_tf, a_tf, e1, p1, e2, p2,
+                h_tf, curr_dd, mgr_tf, sync_tf, tot_tf, perm_tf, g_tf, w_tf, a_tf, e1, p1, e2, p2,
                 ft.ElevatedButton(tr(lang, "save_btn"), icon=ft.icons.SAVE, bgcolor="#22C55E", color="#FFFFFF", on_click=save_set, width=400, height=45)
             ])
 
