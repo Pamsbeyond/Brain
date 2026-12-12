@@ -163,3 +163,41 @@ def init_db():
         rebuild_rooms(conn, int(info.get("total_rooms", 38)), int(info.get("permanent_rooms", 20)))
     conn.commit()
     return conn
+SYNC_URL = "https://npoint.io"
+
+def push_sync(conn):
+    import urllib.request
+    code = get_setting(conn, "sync_code", "").strip()
+    if not code:
+        return False, "أدخل كود الربط في الإعدادات أولاً"
+    try:
+        req = urllib.request.Request(SYNC_URL, headers={"User-Agent": "Mozilla/5.0"})
+        all_data = json.loads(urllib.request.urlopen(req, timeout=10).read().decode("utf-8") or "{}")
+    except Exception:
+        all_data = {}
+    rooms = conn.execute("SELECT room_no, room_type, status, guest_name, rate, paid, room_label, floor_name FROM rooms").fetchall()
+    txs = conn.execute("SELECT emp_name, kind, amount, room_no, note, created_at FROM transactions ORDER BY id DESC LIMIT 50").fetchall()
+    all_data[code] = {"rooms": rooms, "txs": txs}
+    body = json.dumps(all_data).encode("utf-8")
+    req_post = urllib.request.Request(SYNC_URL, data=body, method="POST", headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"})
+    urllib.request.urlopen(req_post, timeout=10)
+    return True, "تمت مزامنة البيانات بنجاح!"
+
+def pull_sync(conn):
+    import urllib.request
+    code = get_setting(conn, "sync_code", "").strip()
+    if not code:
+        return False, "أدخل كود الربط في الإعدادات أولاً"
+    req = urllib.request.Request(SYNC_URL, headers={"User-Agent": "Mozilla/5.0"})
+    all_data = json.loads(urllib.request.urlopen(req, timeout=10).read().decode("utf-8") or "{}")
+    hotel_data = all_data.get(code)
+    if not hotel_data:
+        return False, "لا توجد بيانات مرفوعة لهذا الكود بعد"
+    for r in hotel_data.get("rooms", []):
+        conn.execute("UPDATE rooms SET room_type=?, status=?, guest_name=?, rate=?, paid=?, room_label=?, floor_name=? WHERE room_no=?",
+                     (r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[0]))
+    conn.execute("DELETE FROM transactions")
+    for t in reversed(hotel_data.get("txs", [])):
+        conn.execute("INSERT INTO transactions (emp_name, kind, amount, room_no, note, created_at) VALUES (?,?,?,?,?,?)", t)
+    conn.commit()
+    return True, "تم تحديث البيانات من الاستقبال بنجاح!"
