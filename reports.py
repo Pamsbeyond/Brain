@@ -148,6 +148,10 @@ def open_cashier_screen(page, conn, info, state, p, curr, notify, render_screen,
         )
         page.set_clipboard(summary_msg)
         page.launch_url(build_whatsapp_url(mgr_wa, summary_msg))
+        import urllib.parse
+        html_rep = f"""<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>{title_lbl}</title><style>body{{font-family:sans-serif;padding:20px;line-height:1.6}}pre{{white-space:pre-wrap;font-family:inherit;font-size:15px}}</style></head><body onload="window.print()"><h2>{hotel_name} - {title_lbl}</h2><pre>{summary_msg}</pre></body></html>"""
+        page.launch_url("data:text/html;charset=utf-8," + urllib.parse.quote(html_rep))
+
         notify(f"تم حفظ {pdf_name} وفتح واتساب!")
         if is_handover: show_home()
     kpi_card = ft.Container(
